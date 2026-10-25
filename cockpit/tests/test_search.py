@@ -3,9 +3,9 @@ from engine import parser, search
 
 
 def test_find_names_every_line_and_where_it_is(graph_root):
-    (graph_root / "TASK.md").write_text("# Task\n- greet prints hallo\n", encoding="utf-8")
+    (graph_root / "GOAL.md").write_text("# Task\n- greet prints hallo\n", encoding="utf-8")
     hits = search.find(graph_root, parser.load_nodes(graph_root), "HALLO")
-    assert hits[0] == {"where": "TASK.md", "file": "TASK.md", "line": 2,
+    assert hits[0] == {"where": "GOAL.md", "file": "GOAL.md", "line": 2,
                        "text": "- greet prints hallo"}
     assert any(h["where"] == "api.hello" for h in hits)          # the spec says it too
     assert search.find(graph_root, parser.load_nodes(graph_root), "  ") == []

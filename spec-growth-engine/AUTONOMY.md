@@ -193,7 +193,7 @@ Earlier draft   "H′ derives the intent itself from a stated goal". Built other
                 not the judge, but a role of its own -- I, the intent author
                 (GOVERNANCE §1). A judge that writes the intent it judges is no
                 judge.
-I (an agent)    turns H's goal (TASK.md) into a decomposition and a node-level
+I (an agent)    turns H's goal (GOAL.md) into a decomposition and a node-level
                 intent per node -- and writes NO spec and NO code: it asks P
                 (`cli.py draft | revise`) and C (`cli.py code`). It runs as a
                 `codex exec` agent; its manual is ORCHESTRATOR.md.
@@ -217,7 +217,7 @@ the run itself checks:
 
 ```text
 E     records the tests and runs the gate: the FLOOR
-H'    on a green floor only: checks TASK.md -- every statement of what the
+H'    on a green floor only: checks GOAL.md -- every statement of what the
       system must do, what must always be true and what done means, however
       the task words them (SPEC-GROWTH-ENGINE.md 3.12) -- against what E
       computed: every node's spec, the tests, the pending HARD changes
@@ -259,7 +259,7 @@ H decides; a resumed round that runs no command ends the run as stalled.
 `MAX_ROUNDS` caps the cost; `MAX_ROUNDS=1` is a run without rounds.
 
 **The goal check, without a run.** The two instances that end every round --
-E's floor, then H′ against TASK.md -- are H's to call on their own, with no
+E's floor, then H′ against GOAL.md -- are H's to call on their own, with no
 agent and no session (orchestrate.check; the cockpit's Build > Check Goal,
 `cli.py check ROOT`): after H worked through the requests, or changed something
 by hand. Nothing is written but what the tests and the gate always record. Its
@@ -267,9 +267,9 @@ verdict:
 
 ```text
   red        the tests or the gate fail -- H' is not asked about a red floor
-  gaps       green, and H' names what TASK.md asks for and the graph lacks --
+  gaps       green, and H' names what GOAL.md asks for and the graph lacks --
              each with where it sits: a few words quoted from the spec or
-             TASK.md that shows it, found to the line (engine/search.locate)
+             GOAL.md that shows it, found to the line (engine/search.locate)
   asking     green, no gap, and something waits for H -- ANY of it: a pending
              HARD change or a waiver too, not only the decision requests a run
              stops on, because `done` here is to mean nothing waits for you
@@ -301,7 +301,7 @@ the run ends `asking` before the code. It would make H the clock of the run,
 which is what working in the cockpit already is: whoever wants to be asked
 before the code works there. And the expensive case does not need it -- a
 decision that would invalidate much work is one H can see coming, and what H
-wants decided before any code, H decides before the run: in TASK.md (what must
+wants decided before any code, H decides before the run: in GOAL.md (what must
 always be true, what is out of scope) or as an invariant or ADR in
 ARCHITECTURE.md. What is still open when the run starts is what nobody foresaw,
 and asking about it afterwards costs, at worst, the work built on one proposal.
@@ -353,7 +353,7 @@ the only one above a node: H′ chooses among answers it did not write. It is wh
 unsupervised is a setting of its own, chosen per run, and why it needs the
 delegation on -- otherwise every HARD change piles up for H, and the run stands
 in for H everywhere except where it matters most. What stays H's even here:
-TASK.md, the zones H declared, and every answer, afterwards.
+GOAL.md, the zones H declared, and every answer, afterwards.
 
 **Limits.** Nothing but the manual keeps I from writing a spec or a file
 itself: it runs with approvals and sandbox bypassed, and a shell can write
@@ -407,7 +407,7 @@ run: P drafts a node for I                  cli.cmd_draft
 run: P revises a spec for I                 cli.cmd_revise
 run: C implements a node for I              cli.cmd_code
 run: rounds -- the session, resumed         orchestrate.run
-run: H' checks the goal against TASK.md     agent.reviewer.check_goal
+run: H' checks the goal against GOAL.md     agent.reviewer.check_goal
 goal check without a run: E, then H'        orchestrate.check
 run: a crash ends it as `error`, with why   orchestrate._ended_by
 run: the rule -- stop, or resume            engine.iteration.decide

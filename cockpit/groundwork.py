@@ -14,8 +14,8 @@ nothing the caller has not shown to a person first.
 
 It stops at the floor, and renders the two manuals an agent run would read with
 THIS project's paths -- mechanics either way, and the values all follow from the
-graph it just wrote. When a run is intended it also writes TASK.md, from the
-method's template (spec-growth-engine/TASK.template.md) and the person's own
+graph it just wrote. When a run is intended it also writes GOAL.md, from the
+method's template (spec-growth-engine/GOAL.template.md) and the person's own
 words. What it does NOT do is decide anything below the container, word the
 goal, or start a run: the graph belongs to whoever grows it, and the goal is H's
 prose (SPEC-GROWTH-ENGINE.md 3.12, 5).
@@ -28,7 +28,7 @@ from the same place, in a new directory, instead of resetting the first.
 The only place in the tool where a model writes into a layer-1 artefact, and it
 does so ONLY through an answer a person gave and confirmed. If that ever stops
 being true, this file is where the boundary moved. The same holds for the goal:
-P may propose a fuller TASK.md from the person's few words (`suggest_goal`), and
+P may propose a fuller GOAL.md from the person's few words (`suggest_goal`), and
 the person edits and confirms it -- it is still theirs.
 """
 from __future__ import annotations
@@ -105,7 +105,7 @@ class AcceptAll:
 
 @dataclass
 class WriteTask:
-    """TASK.md: the goal, in prose, for a run (SPEC-GROWTH-ENGINE.md 3.12). Only
+    """GOAL.md: the goal, in prose, for a run (SPEC-GROWTH-ENGINE.md 3.12). Only
     when a run is intended -- H at the cockpit needs none, the goal is in their
     head. The person's own words go in; the standard "Done means" is prefilled,
     because it is the method's and not theirs to invent."""
@@ -117,7 +117,7 @@ class WriteTask:
 
 @dataclass
 class CopyTask:
-    """TASK.md, copied verbatim from the project this one is laid like: the goal
+    """GOAL.md, copied verbatim from the project this one is laid like: the goal
     that project was measured against, including every edit made to it since."""
     source: Path
 
@@ -182,13 +182,13 @@ def answers_of(root: str | Path) -> dict:
 
 def like(source: str | Path, by: str | None = None) -> list[Action]:
     """The plan for a floor laid like `source`'s: the same answers, and -- when
-    `source` has one -- its TASK.md verbatim, as it reads NOW. A second attempt
+    `source` has one -- its GOAL.md verbatim, as it reads NOW. A second attempt
     at a task is a new directory laid like the first, not the first one reset."""
     answers = dict(answers_of(source))
     if by:
         answers["by"] = by
     actions = [a for a in plan(answers) if not isinstance(a, WriteTask)]
-    task = Path(source) / "TASK.md"
+    task = Path(source) / "GOAL.md"
     if task.is_file():
         actions.append(CopyTask(task))
     elif answers.get("behaviours") or answers.get("always"):
@@ -206,7 +206,7 @@ def refuses(root: str | Path) -> str | None:
             import frontmatter
             if frontmatter.load(spec).metadata.get("id"):
                 return (f"{spec} already holds a root node -- this project has a floor. "
-                        "To change its goal, open it and use Build > Edit Goal (TASK.md)...")
+                        "To change its goal, open it and use Build > Edit Goal (GOAL.md)...")
         except Exception:
             return f"{spec} exists and could not be read; move it aside first"
     arch = path / "ARCHITECTURE.md"
@@ -246,13 +246,13 @@ def apply(root: str | Path, actions: list[Action]) -> list[str]:
             (root / "ARCHITECTURE.md").write_text(_floor(action), encoding="utf-8")
             done.append(f"{len(action.invariants)} invariant(s) -> ARCHITECTURE.md")
         elif isinstance(action, WriteTask):
-            (root / "TASK.md").write_text(task_text(action), encoding="utf-8")
-            done.append("TASK.md -- the goal a run is measured against; its "
+            (root / "GOAL.md").write_text(task_text(action), encoding="utf-8")
+            done.append("GOAL.md -- the goal a run is measured against; its "
                         "'Done means' is the method's standard, edit it if you mean "
                         "something else")
         elif isinstance(action, CopyTask):
-            shutil.copyfile(action.source, root / "TASK.md")
-            done.append(f"TASK.md -- copied from {action.source}, as it reads now")
+            shutil.copyfile(action.source, root / "GOAL.md")
+            done.append(f"GOAL.md -- copied from {action.source}, as it reads now")
         elif isinstance(action, RecordAnswers):
             path = root / ANSWERS_FILE
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -285,15 +285,15 @@ def _floor(action: WriteFloor) -> str:
 
 # The template: its structure and its "Done means" are the METHOD's, not the
 # person's -- the same in every project, which is why a newcomer should not have
-# to invent them. The first "Done means" line is the one E cannot check, so it is
-# what gives H' its job (SPEC-GROWTH-ENGINE.md 3.12).
-TASK_TEMPLATE = Path(__file__).resolve().parent.parent / "spec-growth-engine" / "TASK.template.md"
-_TASK_MARKER = "<!-- TASK.md starts here -->"
+# to invent them. The first two "Done means" lines are the ones E cannot check, so
+# they are what gives H' its job (SPEC-GROWTH-ENGINE.md 3.12).
+GOAL_TEMPLATE = Path(__file__).resolve().parent.parent / "spec-growth-engine" / "GOAL.template.md"
+_GOAL_MARKER = "<!-- GOAL.md starts here -->"
 
 
 def _task_body() -> str:
-    text = TASK_TEMPLATE.read_text(encoding="utf-8")
-    return text[text.index(_TASK_MARKER) + len(_TASK_MARKER):].lstrip("\n")
+    text = GOAL_TEMPLATE.read_text(encoding="utf-8")
+    return text[text.index(_GOAL_MARKER) + len(_GOAL_MARKER):].lstrip("\n")
 
 
 def _section(text: str, heading: str) -> str:
@@ -318,13 +318,13 @@ TASK_PROMPTS = (
 
 def _bullets(text: str) -> str:
     """The person's lines, as written. A wish may be a sentence or a list; it is
-    not reworded here -- TASK.md is prose, and prose is theirs (3.12)."""
+    not reworded here -- GOAL.md is prose, and prose is theirs (3.12)."""
     lines = [ln.strip().lstrip("-*").strip() for ln in (text or "").splitlines()]
     return "\n".join(f"- {ln}" for ln in lines if ln)
 
 
 def goal_of(text: str) -> dict:
-    """The person's part of a TASK.md, read back: {purpose, behaviours, always,
+    """The person's part of a GOAL.md, read back: {purpose, behaviours, always,
     out_of_scope}, each as the lines it holds (the bullets without their dash).
     The method's part -- "Done means", "Deliberately not specified" -- is not
     theirs, and not returned."""
@@ -350,7 +350,7 @@ def suggest_goal(purpose: str, behaviours: str, always: str, out_of_scope: str, 
                  architecture: str = "", stack: str = "") -> dict | None:
     """P proposes a fuller goal from what the person wrote; {behaviours, always,
     out_of_scope} as text, one line each -- for the person to edit and confirm.
-    Proposes, never writes: TASK.md is H's prose (3.12). None for an unusable
+    Proposes, never writes: GOAL.md is H's prose (3.12). None for an unusable
     answer; RuntimeError when P is unavailable, for the caller to say."""
     if (behaviours or "").strip() == "- TODO":
         behaviours = ""
@@ -364,8 +364,8 @@ def suggest_goal(purpose: str, behaviours: str, always: str, out_of_scope: str, 
 
 
 def task_text(action: WriteTask) -> str:
-    """TASK.md from the template and the answers. Deterministic: the structure and
-    the standard are the method's (spec-growth-engine/TASK.template.md), every
+    """GOAL.md from the template and the answers. Deterministic: the structure and
+    the standard are the method's (spec-growth-engine/GOAL.template.md), every
     word of substance is the person's. A section left empty is left out."""
     values = {"PURPOSE": (action.purpose or "").strip(),
               "MUST_DO": _bullets(action.behaviours) or "- TODO",

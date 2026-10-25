@@ -26,6 +26,7 @@ markdown rendering (plain `tk.Text`).
 cd cockpit                   # from the repository root
 uv sync --group dev          # --group dev installs pytest
 uv run python app.py [SPEC_ROOT]     # default ./example
+uv run python goal_cockpit.py [PROJECT]   # a goal in prose, worked off in a chain
 uv run pytest -q             # the test count lives here, not in this file
 ```
 
@@ -57,7 +58,7 @@ engine/            deterministic, authors no intent
   gate.py          the commit gate: validate + drift; on a pass E clears what is at
                    SOFT or below -- one place for `cli.py gate`, the hook and the
                    cockpit's Validate > Gate (which also shows each pending change)
-  search.py        find words in TASK.md, ARCHITECTURE.md and every SPEC.md (find), and
+  search.py        find words in GOAL.md, ARCHITECTURE.md and every SPEC.md (find), and
                    where a quote starts, across YAML line wraps (locate) -- for
                    Find in Specs and for opening a gap H' names
   graph.py         ownership tree (parent) + dependency DAG (depends_on) + Spine + cycles
@@ -121,17 +122,23 @@ agent/
   coder.py         role C: run the codex CLI at the build root, stream stdout
   reviewer.py      role H': critique a draft (verdict / confidence / findings);
                    brief a pending HARD change (recommendation, risks, alternatives);
-                   check a run's goal against TASK.md (the gaps, WHAT not how)
+                   check a run's goal against GOAL.md (the gaps, WHAT not how)
   semantic.py      reranker + judge for the capability registry (the planner's model)
-app.py             the Tk cockpit
+app.py             the Tk cockpit: the workbench -- a target node, Draft/Revise,
+                   the graph, the slider
+goal_cockpit.py    the Tk cockpit for a goal in prose: Start, and a CHAIN of runs.
+                   A question opens a window and the answer starts the next run;
+                   a met goal opens P's proposals for what could come next
+extend.py          after a run: the chain's rule (ask | extend | stop) and the
+                   GOAL.md an extension would write -- proposes, never decides
 appconfig.py       persistent non-secret settings (cockpit.json)
 role_agent.py      start a role as a codex agent (`intent`, `coder`); --describe
                    prints who plays which role, never a key
 groundwork.py      lay the floor of a NEW project: root, container + manifest from an
                    archetype, the invariants (four defaults + four questions), the
                    accepted state, the two manuals rendered for this project's paths,
-                   and -- when a run is intended -- TASK.md from the method's template
-                   (spec-growth-engine/TASK.template.md) and three answers -- which P
+                   and -- when a run is intended -- GOAL.md from the method's template
+                   (spec-growth-engine/GOAL.template.md) and three answers -- which P
                    can expand into a fuller goal on request (suggest_goal; the person
                    edits and confirms it, also later: Edit Goal). It records
                    the answers (.sge/groundwork.json), so like() lays the same floor
@@ -143,12 +150,12 @@ orchestrate.py     run I in rounds, in any project: a session, E's floor, the go
                    waits on it; blockers() says what a run still needs; a crash
                    ends the run as `error`, with its reason and traceback in the
                    record; check() is the goal check WITHOUT a run -- E's floor and
-                   H' against TASK.md, no agent (done | gaps | asking | red | unchecked)
+                   H' against GOAL.md, no agent (done | gaps | asking | red | unchecked)
 runlog.py          one readable line per event of a run's stream -- rendered once,
                    for the cockpit's Run window and the run's log (.sge/runs/NN.log)
 cli.py             headless gate: validate | drift | gate | init (lay a floor; --like OLD) |
                    manuals (render them again) | run (an agent, in rounds) |
-                   check (E + H' against TASK.md, no agent) | find (words in every spec,
+                   check (E + H' against GOAL.md, no agent) | find (words in every spec,
                    the goal and the architecture) | compact (P: the same spec
                    in fewer words; refused if a provides name would go) | rename (a node and its
                    subtree; every field naming it follows, the code stays) |
@@ -173,8 +180,8 @@ GUI menus   Open     Open · New Project... (lays the floor) · New Project Like
             Build    Build Context (a read-only preview) · Codex (builds the context
                      itself, from the saved specs) · Codex Affected... (the node and
                      whoever uses it, in order, then the tests and the gate) ·
-                     Run Tests · Edit Goal (TASK.md)... ·
-                     Check Goal (TASK.md) (E + H', no agent) · Start Run... (an agent
+                     Run Tests · Edit Goal (GOAL.md)... ·
+                     Check Goal (GOAL.md) (E + H', no agent) · Start Run... (an agent
                      writes the intent, in rounds) · Show Run Window
             Validate Requests... · Validate · Drift · Gate (both; on a pass E clears
                      SOFT, each shown with its diff) · Generate Index · Install Git Hook
@@ -206,7 +213,7 @@ CLI         uv run python cli.py {validate|drift|gate|pending|prepare|decide|tes
             uv run python cli.py accept ROOT ID... | --all [--by NAME]
             uv run python cli.py reject ROOT ID... --reason TEXT [--by NAME]
             uv run python cli.py delegate ROOT [on|off] [--by NAME]
-            uv run python cli.py check ROOT [--task FILE]   (E + H' against TASK.md, no agent)
+            uv run python cli.py check ROOT [--task FILE]   (E + H' against GOAL.md, no agent)
             uv run python cli.py draft ROOT ID --parent P --kind K --intent TEXT
             uv run python cli.py revise ROOT ID --change TEXT
             uv run python cli.py code ROOT ID [--instruction TEXT]
@@ -364,7 +371,7 @@ checked by `tests/test_docs_claims.py`.
 
 A project lives in any directory. `New Project...` in the cockpit (or `cli.py
 init ROOT ...`) lays its floor there -- root, container, invariants, the accepted
-state, both manuals rendered for that directory, and TASK.md when a run is
+state, both manuals rendered for that directory, and GOAL.md when a run is
 intended -- and records the answers (`.sge/groundwork.json`). `New Project
 Like...` (`init NEW --like OLD`) lays the same floor elsewhere: a second attempt
 at a task is a new directory, not the first one reset. A run -- Start a run...,
@@ -416,7 +423,7 @@ were layer-1 defects.
    run still needs before it begins, shows one line per round, and locks Draft and
    Revise while an agent writes the same files. A run goes in
    rounds: after each session of I, E checks the floor (test, gate) and, on a
-   green floor, H' the goal (TASK.md against the specs and the tests); the rule
+   green floor, H' the goal (GOAL.md against the specs and the tests); the rule
    resumes the same session (`codex exec resume`) with what is missing, or
    stops: done | asking | blocked | stalled | error | unchecked | limit
    (MAX_ROUNDS, default 5). `asking` is a green floor where nothing is missing
@@ -443,14 +450,14 @@ were layer-1 defects.
 6. [layer 2] WHAT H' COULD NOT CHECK. The goal check reports gaps; it does not
    report which sentence of "Done means" it could not judge from specs and
    tests. That number is a measure of the task's quality, produced by the work
-   itself, and TASK.md is the one document nothing verifies (3.12).
+   itself, and GOAL.md is the one document nothing verifies (3.12).
 
 7. [layer 1] A FLOOR WORTH READING. `bootstrap_root` writes "- TODO" where the
    invariants go. The four that both experiments used were near-identical, so
    they are a default, not a discovery -- seed them as real sentences (easier
    to delete than to invent), and warn while a TODO line is still in there.
 
-8. [layer 2] TASK.md -> a drafted floor, by a model. Considered and NOT built: it
+8. [layer 2] GOAL.md -> a drafted floor, by a model. Considered and NOT built: it
    would need a new role with its own endpoint and a second exception to
    GOVERNANCE 6 (agents author no intent), to save about six lines that a
    person edits in ten minutes -- and it would automate the part where a

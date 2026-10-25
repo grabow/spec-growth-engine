@@ -4,9 +4,19 @@ The cockpit is the runnable tool for the Spec Growth Engine method. It provides
 a guided desktop UI and CLI over deterministic checks for SPEC.md graphs. The
 method itself lives in `../spec-growth-engine/`.
 
+There are two applications over the same engine:
+
+```text
+app.py           the cockpit, a workbench: you write each node's intent and grow
+                 the graph by hand
+goal_cockpit.py  the goal cockpit: you write the goal (GOAL.md), press Start, and
+                 an agent builds it in a chain of runs -- see GOAL-COCKPIT.md
+```
+
 **New here? Start with [MANUAL.md](MANUAL.md)** -- the cockpit step by step, with
 screenshots: a small program built from nothing, one button at a time, and every
 menu item and button explained. This README is the full reference behind it.
+The goal cockpit has its own page: [GOAL-COCKPIT.md](GOAL-COCKPIT.md).
 
 ASCII-based; `.md` file extensions are kept, but no markdown rendering is used
 (plain `tk.Text`).
@@ -39,6 +49,8 @@ agent/     AI roles (separate from the engine), one model setting per role
                spec preserving untouched fields + status (Revise); human-reviewed
   coder.py     role C: shells out to a coding-agent CLI on the context bundle
 app.py     Tk cockpit: target picker + intent input + guidance + view/editor
+goal_cockpit.py  Tk goal cockpit: a goal in prose, Start, and a chain of runs
+extend.py  after a run: the chain's rule (ask | extend | stop) + growing GOAL.md
 cli.py     headless blocking gate (validate/drift/gate) + git pre-commit installer
 layouts.py per-container code-layout conventions + build manifests (seeded per container)
 specfix.py auto-repair the recurring SPEC.md YAML breakage on save
@@ -60,6 +72,7 @@ cd spec-growth-engine/cockpit
 uv sync --group dev   # --group dev installs pytest; without it the tests cannot run
 uv run python app.py            # uses ./example
 uv run python app.py /path/to/your/spec/root
+uv run python goal_cockpit.py /path/to/project   # the goal cockpit
 ```
 
 ## Eighteen ways to run a project, and when each one asks you
@@ -112,7 +125,7 @@ guided  -           on          unsupervised  AFTER the run, never during it: wh
                                               H' decided in your place -- the       delegation on
                                               requests it answered (as ADRs), the
                                               HARD changes it accepted -- to keep
-                                              or take back. Yours still: TASK.md,
+                                              or take back. Yours still: GOAL.md,
                                               the zones you declared.
 bare    D0          off         off           as above                              P + the invariants are
                                                                                     yours
@@ -122,7 +135,7 @@ bare    D1          on          off           as above                          
 bare    D2          off         off           as above                              P, H' + the invariants
 bare    D2          on          off           as above                              P, H' + the invariants
 bare    -           off         on            as above                              all four + the
-                                                                                    invariants, TASK.md and
+                                                                                    invariants, GOAL.md and
                                                                                     the manuals (`cli.py
                                                                                     init --does ...`)
 bare    -           on          on            as above                              as above
@@ -211,7 +224,7 @@ you have to be  there, during the run            there at the end
 
 A run that asks early is not offered, on purpose: it would make you the run's
 clock, and that is what working in the cockpit already is. What you want decided
-before any code, decide before the run -- in TASK.md, or as an invariant or ADR
+before any code, decide before the run -- in GOAL.md, or as an invariant or ADR
 in ARCHITECTURE.md (AUTONOMY.md, "Asked after, not before").
 
 **And a row the table cannot show, because it needs nothing:** write the SPEC.md
@@ -224,7 +237,7 @@ column names is what the HELP costs; the engine itself costs nothing.
 you start. A guided floor arrives with the container, its build manifest, the
 invariants you answered for, the accepted state and the two manuals; a bare one
 is a root and `- TODO`, and everything a switch measures against is yours to write
-first. For a run that matters most: it needs TASK.md and the manuals, and on a
+first. For a run that matters most: it needs GOAL.md and the manuals, and on a
 bare floor nobody has written them.
 
 **The switches are not one ladder**, which is why the column says what each does and not which is higher:
@@ -256,11 +269,11 @@ The switches themselves, with their limits, are in
 
 ### Starting a run
 
-`Build > Start Run...`. The dialog asks for four things -- the goal (`TASK.md`
+`Build > Start Run...`. The dialog asks for four things -- the goal (`GOAL.md`
 by default), how many rounds it may take, whether the run is on or
 unsupervised (offered only while the delegation is on), and the first prompt,
 which is filled in and rarely worth changing: it says to read `ORCHESTRATOR.md`, that the task
-is in `TASK.md`, and how to end. What the task IS belongs in `TASK.md`, which is
+is in `GOAL.md`, and how to end. What the task IS belongs in `GOAL.md`, which is
 what H' checks the result against; a prompt that repeats it sets a second goal
 nobody measures.
 
@@ -607,8 +620,8 @@ deleted from the cockpit:
   is what `test` would run) and reports which role has an endpoint. Tick **"An
   AGENT will build this"** and it also asks the three things a goal states --
   what it must do, what must always be true, what is out of scope -- and writes
-  `TASK.md` from them -- through the method's template
-  (`spec-growth-engine/TASK.template.md`), with its own "Done means" filled in,
+  `GOAL.md` from them -- through the method's template
+  (`spec-growth-engine/GOAL.template.md`), with its own "Done means" filled in,
   because that part is the same in every project and not a newcomer's to invent
   (3.12). A few words are not a goal a run can be checked against: **Suggest
   with P** has the planner turn them into a fuller one -- observable behaviours,
@@ -620,15 +633,15 @@ deleted from the cockpit:
   init ROOT --id ID --container NAME [--archetype KEY] [--invariant LINE]...`.
 - **New Project Like...** - lays the floor another project was laid with, in a
   new directory: the answers it recorded (`.sge/groundwork.json`) and its
-  `TASK.md` as it reads now. A second attempt at the same task is a new
+  `GOAL.md` as it reads now. A second attempt at the same task is a new
   directory, not the first one reset. Headless: `cli.py init NEW --like OLD`.
-- **Edit Goal (TASK.md)...** (Build menu) - the goal of this project in an
+- **Edit Goal (GOAL.md)...** (Build menu) - the goal of this project in an
   editor, with the same **Suggest with P**: the planner proposes a fuller goal
   from what is there, in the editor, and only Save writes it. For a goal that
   turned out too thin -- before a run, not after it.
-- **Check Goal (TASK.md)** (Build menu) - does the project meet its goal, as it
+- **Check Goal (GOAL.md)** (Build menu) - does the project meet its goal, as it
   stands? E runs the tests and the gate, and on a green floor H' checks the
-  result against `TASK.md` -- what a run's last round says, without the run: no
+  result against `GOAL.md` -- what a run's last round says, without the run: no
   agent, no session, nothing changed but the recorded test evidence. While it
   runs, Guidance shows the step it is in -- [1/2] the tests and the gate, [2/2]
   H' -- and a clock that counts on, since the call to H' can take a minute or two
@@ -636,7 +649,7 @@ deleted from the cockpit:
   (with the list), **asking** (something waits in Requests -- a pending HARD
   change counts too), **red** (the failing tests and gate errors; H' is not
   asked) or **unchecked** (H' not reachable). Each gap says where it sits: H'
-  quotes a few words from the spec or TASK.md that shows it, the engine finds the
+  quotes a few words from the spec or GOAL.md that shows it, the engine finds the
   line (`in core.window  line 54  "generated in memory ..."`, or "not found
   verbatim"), and a click on that line opens the place, the words marked. The
   use: after you worked through the Requests, or changed something by hand.
@@ -675,7 +688,7 @@ deleted from the cockpit:
   `target`. Only the SPEC.md files move; the code stays where it is, and its
   globs keep naming the same files -- to rename the code as well, Revise the
   globs and let Codex move it. Prose that still names an old id (a spec's text,
-  ARCHITECTURE.md, TASK.md) is listed, not rewritten. The growth record gets a
+  ARCHITECTURE.md, GOAL.md) is listed, not rewritten. The growth record gets a
   `renamed` entry, so a node's history does not end at its old name. A rename
   moves no promise, so what is kept per id follows it: the accepted state (the
   rename is no change set of its own; what was pending stays pending, under the
@@ -707,10 +720,10 @@ to the previous, Esc closes and clears the marks. Case does not matter, and
 read-only text (a preview) is searched all the same.
 
 **Find in Specs** (Spec menu, Cmd+Shift+F / Ctrl+Shift+F) - the same words in
-TASK.md, ARCHITECTURE.md and every SPEC.md at once: one line per hit -- where,
+GOAL.md, ARCHITECTURE.md and every SPEC.md at once: one line per hit -- where,
 which line, the text -- and a double-click opens it with the words marked: a
 spec in the editor (the Target box's rule: an unsaved spec there is not thrown
-away unasked), TASK.md in Edit Goal, ARCHITECTURE.md in the editor. For an old
+away unasked), GOAL.md in Edit Goal, ARCHITECTURE.md in the editor. For an old
 name after a rename, a decision that has to be followed everywhere, a gap.
 Headless: `cli.py find ROOT WORDS`.
 
@@ -744,7 +757,7 @@ Headless: `cli.py find ROOT WORDS`.
    be revoked or overruled at any time. A run is an operating mode
    (Start a run..., or `cli.py run ROOT`), not a slider value. Such a run
    goes in rounds (`orchestrate.py`): when the agent stops, E checks the floor and
-   H' the goal against TASK.md, and the agent is resumed with what is missing.
+   H' the goal against GOAL.md, and the agent is resumed with what is missing.
    Levels and their limits: [../spec-growth-engine/AUTONOMY.md](../spec-growth-engine/AUTONOMY.md).
    **Draft over an existing spec?** Drafting REGENERATES, so pressing it on a node
    that already says something -- above all a container whose code-layout invariants

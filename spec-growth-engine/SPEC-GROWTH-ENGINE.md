@@ -20,8 +20,8 @@ AGENTS.template.md       — operating manual for a coding agent working
                            under the method; rendered per project as AGENTS.md.
 ORCHESTRATOR.template.md — manual for the intent author of a run; rendered per
                            project as ORCHESTRATOR.md.
-TASK.template.md         — the shape of a run's goal and the method's standard
-                           "Done means"; filled per project as TASK.md.
+GOAL.template.md         — the shape of a run's goal and the method's standard
+                           "Done means"; filled per project as GOAL.md.
 SPEC-TEMPLATE.md         — canonical SPEC.md structure + field profile per kind.
 SPEC-GROWTH-ENGINE.md    — THIS file: index + canonical glossary.
 ```
@@ -434,7 +434,7 @@ no "consists-of" edge. Fed into every node's spine as the global invariants.
 Local (node-specific) invariants stay in that node's own contract.
 ```
 
-### 3.12 The goal (`TASK.md`) — CANONICAL, for a RUN and the goal check
+### 3.12 The goal (`GOAL.md`) — CANONICAL, for a RUN and the goal check
 
 ```text
 The goal, in prose, written by H: what is wanted, and how "done" would be
@@ -465,11 +465,13 @@ statement  headings like "What it must do", "What must hold", "Done means",
              what DONE means           the state the work must reach
 measured   by TWO instances, and the kinds say which. What DONE means is mostly
 by         what E checks anyway -- tests recorded and green, a passing gate, a
-           status that was earned -- and carries the one line E cannot check:
-           that every behaviour has a test that would FAIL if it broke. That
-           line and the other two kinds are what H' judges: does the graph
-           cover them? A vague sentence does not make the check lenient; it
-           makes it empty.
+           status that was earned -- and carries the two lines E cannot check:
+           that every behaviour has a test that would FAIL if it broke, and
+           that what a user starts is proven to start by a test that runs the
+           real thing (a green gate over tests that replace the toolkit once
+           declared a program done that would not open). Those lines and the
+           other two kinds are what H' judges: does the graph cover them? A
+           vague sentence does not make the check lenient; it makes it empty.
 not        a specification. A behaviour written here binds nothing; the same
            sentence in a contract is enforced. Wishes here, facts there.
 ```
@@ -507,11 +509,11 @@ LAYER 1   spec-code divergence -- the engine
           switches    D0-D2 (who clears a DRAFT), the delegation on | off (who
                       accepts a pending HARD change)
           nature      DETERMINISTIC and enforceable, or it does not belong here
-          needs       no TASK.md, no agent, no run: a person and the cockpit
+          needs       no GOAL.md, no agent, no run: a person and the cockpit
                       are a complete use of it
 
 LAYER 2   agent-driven development -- a run
-          artefacts   TASK.md (3.12), the rendered manuals, the run records
+          artefacts   GOAL.md (3.12), the rendered manuals, the run records
           actors      I as an agent; H' checking the goal; the round rule
           switch      the run, which is not a level but an operating mode: what
                       is delegated is the AUTHORSHIP of intent, not a gate
@@ -541,6 +543,6 @@ first.
                                        operating mode                    both
 6a. AGENTS.template.md                 hand this to a coding agent      layer 2
 6b. ORCHESTRATOR.template.md           hand this to an intent author    layer 2
-6c. TASK.template.md                   what a run's goal looks like     layer 2
+6c. GOAL.template.md                   what a run's goal looks like     layer 2
 7. SPEC-GROWTH-ENGINE.md (this file)   look up any shared term
 ```

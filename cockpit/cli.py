@@ -28,13 +28,13 @@ git pre-commit hook can refuse a commit that drifts spec from code.
                                             # invariants, and record it as accepted
   uv run python cli.py init     ROOT --like OLD   # the same floor again, elsewhere
   uv run python cli.py manuals  ROOT        # re-render AGENTS.md / ORCHESTRATOR.md
-  uv run python cli.py find     ROOT WORDS    # the words in TASK.md, ARCHITECTURE.md and
+  uv run python cli.py find     ROOT WORDS    # the words in GOAL.md, ARCHITECTURE.md and
                                             # every SPEC.md: where:line: text
   uv run python cli.py compact  ROOT ID [--force]   # P: the same spec in fewer words;
                                             # refused if a provides name would go
   uv run python cli.py rename   ROOT ID NEW [--by NAME]   # rename a node and its subtree;
                                             # its code stays where it is
-  uv run python cli.py check    ROOT [--task FILE]   # does it meet TASK.md? E measures,
+  uv run python cli.py check    ROOT [--task FILE]   # does it meet GOAL.md? E measures,
                                             # H' checks the goal -- no agent, nothing changed
   uv run python cli.py run      ROOT [--unsupervised] [--max-rounds N] [--task FILE]
                                             # an agent grows the graph, in rounds;
@@ -582,7 +582,7 @@ def cmd_run(root: str, task: str | None, max_rounds: int, unsupervised: bool) ->
               file=sys.stderr)
         return 2
     return orchestrate.main([root, orchestrate.first_prompt(unsupervised),
-                             "--task", task or str(Path(root) / "TASK.md"),
+                             "--task", task or str(Path(root) / "GOAL.md"),
                              "--max-rounds", str(max_rounds), "--readable",
                              *(["--unsupervised"] if unsupervised else [])])
 
@@ -603,7 +603,7 @@ def cmd_rename(root: str, node_id: str, new: str, by: str | None) -> int:
 
 
 def cmd_find(root: str, query: str) -> int:
-    """Words in TASK.md, ARCHITECTURE.md and every SPEC.md -- the cockpit's Find in
+    """Words in GOAL.md, ARCHITECTURE.md and every SPEC.md -- the cockpit's Find in
     Specs: one `where:line: text` per hit. 0 when found, 1 when not."""
     from engine import search
     hits = search.find(root, _load(root), query)
@@ -614,10 +614,10 @@ def cmd_find(root: str, query: str) -> int:
 
 def cmd_check(root: str, task: str | None) -> int:
     """Does the project meet its goal, as it stands? E runs the tests and the gate,
-    and on a green floor H' checks the result against TASK.md -- no agent, no
+    and on a green floor H' checks the result against GOAL.md -- no agent, no
     session, no file changed (orchestrate.check). 0 only for `done`."""
     import orchestrate
-    path = Path(task) if task else Path(root) / "TASK.md"
+    path = Path(task) if task else Path(root) / "GOAL.md"
     if not path.is_file():
         print(f"no goal to check against: {path} does not exist", file=sys.stderr)
         return 2
@@ -656,7 +656,7 @@ def cmd_init(root: str, system_id: str, container: str, archetype: str, purpose:
     with its layout and build manifest, the invariants, and the accepted state.
     The guided version is the cockpit's; this one takes the answers as flags, so
     it scripts and so the steps have a door that needs no window. With `like`, the
-    answers are those recorded when OLD's floor was laid, and TASK.md is OLD's."""
+    answers are those recorded when OLD's floor was laid, and GOAL.md is OLD's."""
     import groundwork
     if like:
         try:
@@ -685,12 +685,12 @@ def cmd_init(root: str, system_id: str, container: str, archetype: str, purpose:
     print("\nroles, as a run would find them:")
     for role, where in groundwork.endpoints():
         print(f"  {role:9} {where}")
-    goal = (Path(root) / "TASK.md").is_file()
+    goal = (Path(root) / "GOAL.md").is_file()
     print("\nThe floor is laid, and the manuals name this project. What grows on it "
           "is not this command's business:\n"
           "  a person   -> open the cockpit on this root and draft the first component\n"
-          + ("  a run      -> read TASK.md once more, then `cli.py run ROOT`" if goal else
-             "  a run      -> write TASK.md next to the root, then `cli.py run ROOT`"))
+          + ("  a run      -> read GOAL.md once more, then `cli.py run ROOT`" if goal else
+             "  a run      -> write GOAL.md next to the root, then `cli.py run ROOT`"))
     return 0
 
 
@@ -764,7 +764,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--container", help="the first container's name")
     sp.add_argument("--like", metavar="OLD",
                     help="lay the floor OLD was laid with: its recorded answers, and "
-                         "its TASK.md as it reads now")
+                         "its GOAL.md as it reads now")
     sp.add_argument("--archetype", default="python-uv-src",
                     help="code layout + build manifest (cockpit/layouts.py)")
     sp.add_argument("--purpose", default="", help="one or two sentences: what this is")
@@ -774,7 +774,7 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--by", help="who laid it (default: the login name)")
     sp.add_argument("--does", dest="behaviours", action="append", default=[],
                     help="a behaviour the system must have; repeatable. Giving any "
-                         "of these (or --always) also writes TASK.md, the goal a run "
+                         "of these (or --always) also writes GOAL.md, the goal a run "
                          "is measured against")
     sp.add_argument("--always", action="append", default=[],
                     help="something that must hold across all behaviours; repeatable")
@@ -797,10 +797,10 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--by", help="who renames it (default: the OS user)")
     sp = sub.add_parser("check")
     sp.add_argument("root")
-    sp.add_argument("--task", help="the goal (default: ROOT/TASK.md)")
+    sp.add_argument("--task", help="the goal (default: ROOT/GOAL.md)")
     sp = sub.add_parser("run")
     sp.add_argument("root")
-    sp.add_argument("--task", help="the goal (default: ROOT/TASK.md)")
+    sp.add_argument("--task", help="the goal (default: ROOT/GOAL.md)")
     sp.add_argument("--max-rounds", type=int, default=5)
     sp.add_argument("--unsupervised", action="store_true",
                     help="H' answers decision requests between rounds, in H's place "

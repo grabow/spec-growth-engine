@@ -234,7 +234,7 @@ def test_removed_keys_reach_only_into_the_contract_and_the_design(monkeypatch):
 
 _REQUEST = {"target": "ARCHITECTURE.md",
             "proposal": "Notes are stored as one newline-delimited JSON file.",
-            "reason": "TASK.md needs persistence and no invariant decides it."}
+            "reason": "GOAL.md needs persistence and no invariant decides it."}
 
 
 def _answer(**extra) -> str:
@@ -257,7 +257,7 @@ def test_the_planner_can_write_a_decision_request(monkeypatch):
 def test_a_request_with_a_target_nobody_knows_never_reaches_the_file(monkeypatch):
     """engine/decisions makes an unknown target a HARD error, and only H deletes a
     request -- an invented target would wall the graph in."""
-    invented = {**_REQUEST, "target": "TASK.md"}
+    invented = {**_REQUEST, "target": "GOAL.md"}
     front = _drafted(monkeypatch, targets={"app", "util", "ARCHITECTURE.md"},
                      decision_requests=[invented, _REQUEST])
     assert front["decision_requests"] == [_REQUEST]

@@ -167,7 +167,7 @@ def test_h_prime_is_given_the_task_and_the_facts_not_the_claim(monkeypatch):
     result = reviewer.check_goal("# Task\n## Done means\n- a window", "THE FLOOR: green")
     assert result["gaps"] == ["Done means, window -- no test"]   # decoded, as GLM sends it
     prompt = requests[0]["messages"][0]["content"]
-    assert "TASK.md:\n# Task" in prompt and "FACTS (computed by the engine):" in prompt
+    assert "GOAL.md:\n# Task" in prompt and "FACTS (computed by the engine):" in prompt
     assert "WHAT I SAID" not in prompt and "max_tokens" not in requests[0]
 
 
@@ -361,7 +361,7 @@ def test_one_round_is_a_run_without_rounds(graph_root):
 # ---- the command --------------------------------------------------------------------
 
 def test_the_exit_code_says_whether_the_run_ended_done(tmp_path, monkeypatch):
-    task = tmp_path / "TASK.md"
+    task = tmp_path / "GOAL.md"
     task.write_text("# Task", encoding="utf-8")
     monkeypatch.setattr(orchestrate, "_load_env", lambda: None)
     seen = {}
@@ -393,7 +393,7 @@ def test_a_crash_ends_the_run_with_its_reason_in_the_record(tmp_path, monkeypatc
     work with a TypeError on stderr -- its NN.log just stopped, and the cockpit
     said "error" and nothing else. A crash is an end like any other: `sge.run`,
     outcome error, the reason and where, and the traceback in the record."""
-    task = tmp_path / "TASK.md"
+    task = tmp_path / "GOAL.md"
     task.write_text("# Task", encoding="utf-8")
     monkeypatch.setattr(orchestrate, "_load_env", lambda: None)
 
@@ -506,7 +506,7 @@ def test_the_first_round_asks_about_nothing(monkeypatch):
 
 def test_the_guide_judges_what_is_said_not_where_it_stands():
     """A task may be plain prose: naming the headings would make the check
-    depend on a shape TASK.md is not required to have (3.12)."""
+    depend on a shape GOAL.md is not required to have (3.12)."""
     guide = reviewer._GOAL_GUIDE
     assert "however it likes" in guide and "no headings at all" in guide
     assert "Judge what is SAID, not where it stands" in guide
@@ -753,8 +753,8 @@ def test_done_means_nothing_waits_not_even_a_pending_hard_change(graph_root):
 def test_cli_check_says_done_with_0_and_needs_a_goal(tmp_path, monkeypatch, capsys):
     import cli
     monkeypatch.setattr(cli, "_load_env", lambda: None)
-    assert cli.main(["check", str(tmp_path)]) == 2                  # no TASK.md
-    (tmp_path / "TASK.md").write_text("# Task", encoding="utf-8")
+    assert cli.main(["check", str(tmp_path)]) == 2                  # no GOAL.md
+    (tmp_path / "GOAL.md").write_text("# Task", encoding="utf-8")
     verdicts = iter(["done", "gaps"])
     def check(root, task, progress=None):
         for step in orchestrate.CHECK_STEPS:
@@ -766,7 +766,7 @@ def test_cli_check_says_done_with_0_and_needs_a_goal(tmp_path, monkeypatch, caps
     assert cli.main(["check", str(tmp_path)]) == 1
     said = capsys.readouterr()
     assert "CHECK     GAPS -- w" in said.out
-    assert "[2/2] H' reads TASK.md against the result ..." in said.err   # it said so
+    assert "[2/2] H' reads GOAL.md against the result ..." in said.err   # it said so
 
 
 def test_a_gap_says_where_it_sits_and_the_line_it_starts_on(graph_root):

@@ -18,7 +18,7 @@ this* ticked, the goal is typed in a few lines.
 
 **Lay the floor** writes the root, the container with its build manifest,
 `ARCHITECTURE.md` with the seven invariants, the agent's manuals -- and the goal,
-`TASK.md`:
+`GOAL.md`:
 
 ```markdown
 # Task
@@ -45,7 +45,7 @@ Pong in Python: one player against a bot.
 - No sound, no menus, no network play, no saved high scores.
 ```
 
-(`TASK.md` also gets the method's standard *Done means*.)
+(`GOAL.md` also gets the method's standard *Done means*.)
 
 **2. Let it run on its own.** Tick **Delegation** -- the reviewer H' may then
 accept a breaking change once every consumer is migrated -- and start
@@ -59,7 +59,7 @@ answers between rounds, and you review every answer afterwards.
 **3. Wait.** The run window shows what the agent does. This run grew three
 components -- `game.rules` (the game without a window), `game.bot` and
 `game.app` (the pygame window) -- and ended after one round, in 27 minutes:
-101 tests green, the gate passing, no gap against `TASK.md`, nothing waiting for
+101 tests green, the gate passing, no gap against `GOAL.md`, nothing waiting for
 a decision.
 
 ![The run, done](docs/quickstart/05-run-done.png)

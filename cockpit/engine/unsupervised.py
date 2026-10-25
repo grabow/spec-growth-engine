@@ -20,7 +20,7 @@ HARD change only H may accept, and so every answer waits in H's pending list
 until H accepts it -- or rejects it, which blocks the gate until it is taken
 back. An acceptance under the delegation waits for H's confirmation as always.
 
-What stays H's even here: TASK.md (the goal), the zones H declared (a HARD
+What stays H's even here: GOAL.md (the goal), the zones H declared (a HARD
 change in one is outside the delegation and simply stays pending), and every
 answer after the fact. An answer H' is unsure of (below AUTO_ACCEPT_CONF) is not
 given: the request stays open, and the run ends `asking` for it.

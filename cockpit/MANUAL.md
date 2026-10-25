@@ -114,7 +114,7 @@ This will write:
   /tmp/sge-demo/guess/SPEC.md            the root `guess`
   /tmp/sge-demo/guess/game/SPEC.md   the container, with its code layout
   /tmp/sge-demo/guess/ARCHITECTURE.md    6 invariant(s)
-  /tmp/sge-demo/guess/TASK.md            the goal a run is measured against
+  /tmp/sge-demo/guess/GOAL.md            the goal a run is measured against
 
 and record all of it as the accepted state, so every later change
 is measured against it.
@@ -133,11 +133,11 @@ model plays which role.
 > checks it itself) or NONE (prose). What is SOFT the engine accepts; what is HARD
 > is yours.
 
-### Step 2 -- Read the goal (Build > Edit Goal (TASK.md)...)
+### Step 2 -- Read the goal (Build > Edit Goal (GOAL.md)...)
 
 ![Edit Goal](docs/manual/06-edit-goal.png)
 
-`TASK.md` is the yardstick a check or an agent run measures the result against.
+`GOAL.md` is the yardstick a check or an agent run measures the result against.
 It is yours: edit it here, **Save** writes it. Its *Done means* section is the
 method's standard -- every behaviour tested, tests green offline, the gate passing.
 
@@ -252,9 +252,9 @@ with its diff.
 
 ![The gate](docs/manual/17-gate.png)
 
-### Step 11 -- Does it meet the goal? (Build > Check Goal (TASK.md))
+### Step 11 -- Does it meet the goal? (Build > Check Goal (GOAL.md))
 
-The tests pass and the gate passes -- but is the program what `TASK.md` asks for?
+The tests pass and the gate passes -- but is the program what `GOAL.md` asks for?
 **Check Goal** answers that without an agent: E runs the tests and the gate, and
 on a green floor H' reads the goal against the result. Guidance shows which step
 it is in and for how long, because the call to H' can take a minute:
@@ -266,16 +266,16 @@ Here it found three gaps:
 ![Check Goal: three gaps](docs/manual/19-check-result.png)
 
 ```text
-CHECK     GAPS -- the floor is green, but H' names 3 gap(s) against TASK.md
+CHECK     GAPS -- the floor is green, but H' names 3 gap(s) against GOAL.md
 gap       Nothing is kept between runs -- no test would fail if a run wrote,
           cached or reused state between runs
-  in      TASK.md  line 25  "Nothing is kept between runs: no file, no cache, ..."
+  in      GOAL.md  line 25  "Nothing is kept between runs: no file, no cache, ..."
 gap       Nothing ever touches the network -- no test would fail if the game
           reached the network at run time
-  in      TASK.md  line 27  "Nothing ever touches the network, at run time ..."
+  in      GOAL.md  line 27  "Nothing ever touches the network, at run time ..."
 gap       the game "asks for a guess" and "prints `no correct guess` and exits
           with status 1" -- game.cli's contract states neither
-  in      TASK.md  line 17  "it prints `no correct guess` and exits with status 1"
+  in      GOAL.md  line 17  "it prints `no correct guess` and exits with status 1"
   in      game.cli  line 11  "Answers are exactly 'higher', 'lower' and ..."
 ```
 
@@ -356,7 +356,7 @@ Revise `game.cli`, Save, Codex Affected, Check Goal -- and:
 CHECK     DONE -- the tests and the gate pass, H' finds no gap, nothing waits for you
 H' says   The floor is green (47 tests pass, gate passes, no warnings). Both
           components (game.rules, game.cli) are implemented, their contracts state
-          every promise TASK.md makes ... The goal is met.
+          every promise GOAL.md makes ... The goal is met.
 ```
 
 The game is finished: `uv run --project game guess --seed 7` in the project.
@@ -397,7 +397,7 @@ at it. Read the `-`/`+` pairs; if nothing changed in substance, Save and accept.
 
 ### Step 16 -- Find things (Find in Specs, Cmd+F)
 
-**Spec > Find in Specs...** (Cmd+Shift+F) searches `TASK.md`, `ARCHITECTURE.md`
+**Spec > Find in Specs...** (Cmd+Shift+F) searches `GOAL.md`, `ARCHITECTURE.md`
 and every spec at once; a double-click opens a hit with the words marked.
 
 ![Find in Specs](docs/manual/25-find-in-specs.png)
@@ -428,7 +428,7 @@ move it. (In this walkthrough the answer was no.)
 ### Step 18 -- Let an agent build it (Build > Start Run...)
 
 Everything above was done by hand, one button at a time. A *run* hands the
-building to an agent: I reads `TASK.md`, drafts specs through P and code through
+building to an agent: I reads `GOAL.md`, drafts specs through P and code through
 C, and after every round E measures and H' checks the goal -- until it is done,
 or something waits for you.
 
@@ -486,7 +486,7 @@ Keyboard: **Cmd+F** (Ctrl+F) finds in the text that has the focus; **Cmd+Shift+F
 |---|---|
 | **Open** | Open another project: pick the directory that holds its root `SPEC.md`. |
 | **New Project...** | Lay the floor of a new project in an empty directory (step 1). Nothing is written until you confirm the plan. |
-| **New Project Like...** | The same floor again, in a new directory: the answers an earlier project was laid with, and its `TASK.md` as it reads now. |
+| **New Project Like...** | The same floor again, in a new directory: the answers an earlier project was laid with, and its `GOAL.md` as it reads now. |
 | **Refresh Manuals** | Writes `AGENTS.md` and `ORCHESTRATOR.md` -- the manuals an agent run reads -- again from the method's templates. |
 | **Reload** | Reads every `SPEC.md` from disk again (after you changed files outside the cockpit). |
 
@@ -513,7 +513,7 @@ Keyboard: **Cmd+F** (Ctrl+F) finds in the text that has the focus; **Cmd+Shift+F
 | **Load Spec** | The target's `SPEC.md` into the editor (picking the target does this already). |
 | **Save Spec** | The same as the **Save** button. |
 | **Compact Spec** | The same as the **Compact** button (step 15). |
-| **Find in Specs...** | Words in `TASK.md`, `ARCHITECTURE.md` and every `SPEC.md` at once (step 16). |
+| **Find in Specs...** | Words in `GOAL.md`, `ARCHITECTURE.md` and every `SPEC.md` at once (step 16). |
 
 ### Build
 
@@ -523,9 +523,9 @@ Keyboard: **Cmd+F** (Ctrl+F) finds in the text that has the focus; **Cmd+Shift+F
 | **Codex** | C implements the target -- only the target -- from that context, built fresh from the saved specs (step 8). In its window, *Ask Codex* sends a follow-up. |
 | **Codex Affected...** | C implements the target and whoever uses it, dependencies first, then the tests and the gate (step 12). |
 | **Run Tests** | The project's tests, the whole build; the verdict is recorded as test evidence (step 9). |
-| **Edit Goal (TASK.md)...** | The goal, in an editor; *Suggest with P* proposes a fuller one (step 2). |
-| **Check Goal (TASK.md)** | E runs the tests and the gate, H' checks the result against `TASK.md` -- no agent, nothing changed (step 11). |
-| **Start Run...** | An agent grows the project from `TASK.md`, in rounds (step 18). |
+| **Edit Goal (GOAL.md)...** | The goal, in an editor; *Suggest with P* proposes a fuller one (step 2). |
+| **Check Goal (GOAL.md)** | E runs the tests and the gate, H' checks the result against `GOAL.md` -- no agent, nothing changed (step 11). |
+| **Start Run...** | An agent grows the project from `GOAL.md`, in rounds (step 18). |
 | **Show Run Window** | The window of the run in progress -- or of the last one. |
 
 ### Validate

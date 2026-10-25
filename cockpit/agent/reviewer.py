@@ -200,7 +200,7 @@ _GOAL_TOOL = {
                             "description": "1-2 sentences: where the run stands against the task"},
                 "gaps": {"type": "array", "items": {"type": "string"},
                          "description": "one line each: '<the criterion, in a few words of "
-                                        "TASK.md> -- <what is missing>'; only what the "
+                                        "GOAL.md> -- <what is missing>'; only what the "
                                         "intent author can close; empty if none"},
                 "waiting": {"type": "array", "items": {"type": "string"},
                             "description": "one line each: '<the criterion> -- <what only H "
@@ -219,7 +219,7 @@ _GOAL_TOOL = {
                                                 "description": "which gap, counted from 1"},
                                         "in": {"type": "string",
                                                "description": "the id of the node whose spec "
-                                                              "says it, or TASK.md"},
+                                                              "says it, or GOAL.md"},
                                         "quote": {"type": "string",
                                                   "description": "a few words copied VERBATIM "
                                                                  "from there, so they can be "
@@ -236,8 +236,8 @@ _GOAL_GUIDE = (
     "and the gate passes), every node's spec, the pending HARD changes, the tests. Trust "
     "them; do not recompute them.\n"
     "For every gap, say in `where` where it sits -- the node whose spec shows it, or "
-    "TASK.md -- with a few words copied VERBATIM from there, so the human can open it.\n"
-    "Go through TASK.md statement by statement -- what the system must DO, what must "
+    "GOAL.md -- with a few words copied VERBATIM from there, so the human can open it.\n"
+    "Go through GOAL.md statement by statement -- what the system must DO, what must "
     "ALWAYS be true, and what it says DONE means (SPEC-GROWTH-ENGINE.md 3.12). A task "
     "states these however it likes: often under headings such as 'What it must do', "
     "'What must hold' or 'Done means', sometimes as plain prose with no headings at "
@@ -257,7 +257,7 @@ _GOAL_GUIDE = (
     "under `waiting`, with what it waits for. The intent author cannot close it, and "
     "sending it back for it only burns a round. If the author COULD close it -- the "
     "change is its to make, only not made yet -- it is a gap.\n"
-    "Each gap in one line: the criterion, in a few words of TASK.md, then what is "
+    "Each gap in one line: the criterion, in a few words of GOAL.md, then what is "
     "missing. Say WHAT, never HOW -- how to close it is the intent author's. No gap "
     "and nothing waiting means the goal is met.\n"
     "Where gaps FROM THE PREVIOUS ROUND are given, answer for each one first: put it "
@@ -287,7 +287,7 @@ def check_goal(task: str, facts: str, previous: list[str] = (),
     client = _client("reviewer")   # RuntimeError without a key
     prompt = (
         f"{_GOAL_GUIDE}\n\n"
-        f"TASK.md:\n{task}\n\n"
+        f"GOAL.md:\n{task}\n\n"
         f"FACTS (computed by the engine):\n{facts}"
         + ("\n\nGAPS YOU NAMED AFTER THE PREVIOUS ROUND (answer for each):\n"
            + "\n".join(f"- {g}" for g in previous) if previous else "")
@@ -352,7 +352,7 @@ _ANSWER_GUIDE = (
     "you do not propose another -- if a different answer would be right, reject and say "
     "which, and the intent author asks again.\n"
     "Judge it as H would:\n"
-    "- need: does the task (TASK.md) actually require it, or could the node do without "
+    "- need: does the task (GOAL.md) actually require it, or could the node do without "
     "reaching above itself?\n"
     "- fit: is it consistent with ARCHITECTURE.md and the target's contract, or does it "
     "quietly change a boundary H drew?\n"
@@ -381,7 +381,7 @@ def answer_request(request: dict, asker: str, asker_spec: str, target_text: str,
         f"THE TARGET, as it stands:\n{target_text or '(empty)'}\n\n"
         f"THE ASKING NODE's SPEC.md:\n{asker_spec}\n\n"
         f"ARCHITECTURE.md:\n{architecture or '(none)'}\n\n"
-        f"TASK.md:\n{task or '(not given)'}"
+        f"GOAL.md:\n{task or '(not given)'}"
     )
     data, _ = _call_tool(client, _ANSWER_TOOL, prompt, model=model or reviewer_model(),
                          role="reviewer")

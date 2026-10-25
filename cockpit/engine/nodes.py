@@ -303,12 +303,12 @@ def _renamed(meta: dict, ids: dict[str, str]) -> dict:
 
 def _mentions(root: Path, ids: dict[str, str]) -> list[str]:
     """Files whose text still names an old id: SPEC.md prose, ARCHITECTURE.md,
-    TASK.md. A path segment of the same name (`util/*.py` for the id `util`) is
+    GOAL.md. A path segment of the same name (`util/*.py` for the id `util`) is
     a path, not the id."""
     pattern = re.compile("|".join(rf"(?<![\w./]){re.escape(old)}(?![\w/-])"
                                   for old in sorted(ids, key=len, reverse=True)))
     hits = []
-    for path in sorted([*root.rglob(SPEC), root / "ARCHITECTURE.md", root / "TASK.md"]):
+    for path in sorted([*root.rglob(SPEC), root / "ARCHITECTURE.md", root / "GOAL.md"]):
         try:
             if pattern.search(path.read_text(encoding="utf-8")):
                 hits.append(str(path.relative_to(root)))

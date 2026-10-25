@@ -555,8 +555,8 @@ class Cockpit(tk.Tk):
         menu("Build", [("Build Context", self.build_ctx), ("Codex", self.run_agent),
                        ("Codex Affected...", self.code_affected),
                        ("Run Tests", self.run_tests_action), None,
-                       ("Edit Goal (TASK.md)...", self.edit_goal),
-                       ("Check Goal (TASK.md)", self.check_goal),
+                       ("Edit Goal (GOAL.md)...", self.edit_goal),
+                       ("Check Goal (GOAL.md)", self.check_goal),
                        ("Start Run...", self.start_run),
                        ("Show Run Window", self.show_run_window)])
         menu("Validate", [("Requests...", self.show_requests), None,
@@ -729,7 +729,7 @@ class Cockpit(tk.Tk):
 
     def groundwork_like(self) -> None:
         """Lay the floor another project was laid with, in a new directory: its
-        recorded answers (<old>/.sge/groundwork.json) and its TASK.md as it reads
+        recorded answers (<old>/.sge/groundwork.json) and its GOAL.md as it reads
         now. A second attempt at the same task is a new directory, not the first
         one reset -- and nothing is asked again, so nothing drifts."""
         source = filedialog.askdirectory(title="Lay a new project like which one?",
@@ -756,7 +756,7 @@ class Cockpit(tk.Tk):
                 f"  root `{answers.get('system_id')}`, container "
                 f"`{answers.get('container')}`, {len(answers.get('invariants') or [])} "
                 "invariant(s)"
-                + ("\n  TASK.md, copied as it reads now" if (Path(source) / "TASK.md").is_file()
+                + ("\n  GOAL.md, copied as it reads now" if (Path(source) / "GOAL.md").is_file()
                    else "") + "\n\nLay it?"):
             return
         self._lay(target, actions, answers)
@@ -807,7 +807,7 @@ class Cockpit(tk.Tk):
             + [f"  {root}/SPEC.md            the root `{answers['system_id']}`",
                f"  {root}/{answers['container']}/SPEC.md   the container, with its code layout",
                f"  {root}/ARCHITECTURE.md    {len(answers['invariants'])} invariant(s)"]
-            + ([f"  {root}/TASK.md            the goal a run is measured against"]
+            + ([f"  {root}/GOAL.md            the goal a run is measured against"]
                if goal else [])
             + ["", "and record all of it as the accepted state, so every later change",
                "is measured against it.", "", "Lay this floor?"])
@@ -831,10 +831,10 @@ class Cockpit(tk.Tk):
                   + f"\n\nroles, as a run would find them:\n  {roles}"
                   + "\n\nNow grow it: pick the container, say what the first component "
                     "is for, and press 'Draft ⟶'."
-                  + ("\nFor the agent run: TASK.md and the manuals are in place -- read "
+                  + ("\nFor the agent run: GOAL.md and the manuals are in place -- read "
                      "the goal once more before you start it."
-                     if (Path(self.root_dir) / "TASK.md").is_file() else
-                     "\nFor an agent run, write TASK.md next to this root -- the "
+                     if (Path(self.root_dir) / "GOAL.md").is_file() else
+                     "\nFor an agent run, write GOAL.md next to this root -- the "
                      "manuals are already there."))
 
     # ---- node CRUD -------------------------------------------------------
@@ -937,7 +937,7 @@ class Cockpit(tk.Tk):
         self._set(self.guidance, msg)
 
     def find_in_specs(self, query: str = "") -> tk.Toplevel:
-        """Find words in TASK.md, ARCHITECTURE.md and every SPEC.md at once
+        """Find words in GOAL.md, ARCHITECTURE.md and every SPEC.md at once
         (engine/search.find): one line per hit -- where, which line, the text --
         and a double-click opens it, the words marked. Deterministic: no model."""
         win = tk.Toplevel(self)
@@ -987,7 +987,7 @@ class Cockpit(tk.Tk):
         return win
 
     def _reveal(self, where: str, line: int | None, words: str) -> bool:
-        """Open the place `where` names -- a node's spec in the editor, TASK.md in
+        """Open the place `where` names -- a node's spec in the editor, GOAL.md in
         Edit Goal, ARCHITECTURE.md in the editor -- and show `line`, `words`
         marked. A spec the editor holds unsaved is not thrown away unasked (the
         Target box's rule). False when nothing was opened."""
@@ -2267,13 +2267,13 @@ class Cockpit(tk.Tk):
     }
 
     def edit_goal(self) -> tk.Toplevel | None:
-        """TASK.md of this project, in an editor -- with P to propose a fuller goal
+        """GOAL.md of this project, in an editor -- with P to propose a fuller goal
         from what is there. Nothing is written until Save: the goal is H's prose
         (SPEC-GROWTH-ENGINE.md 3.12), and P only proposes it. Returns the window
-        (None during a run), so a place in TASK.md can be shown in it."""
+        (None during a run), so a place in GOAL.md can be shown in it."""
         if self._run_busy("The goal"):
             return None
-        path = Path(self.root_dir) / "TASK.md"
+        path = Path(self.root_dir) / "GOAL.md"
         text = path.read_text(encoding="utf-8") if path.is_file() else groundwork.task_text(
             groundwork.WriteTask("", "", "", ""))
         win = tk.Toplevel(self)
@@ -2327,7 +2327,7 @@ class Cockpit(tk.Tk):
             editor.edit_separator()
             status.config(foreground="#0a7d00",
                           text="P's proposal -- edit it, then Save. Undo (Cmd/Ctrl+Z) brings "
-                               "back what was there; Close without saving keeps TASK.md.")
+                               "back what was there; Close without saving keeps GOAL.md.")
 
         def save() -> None:
             path.write_text(editor.get("1.0", "end").rstrip("\n") + "\n", encoding="utf-8")
@@ -2343,7 +2343,7 @@ class Cockpit(tk.Tk):
 
     _CHECK_SAID = {
         "done": "The goal is met, as far as E and H' can tell. Nothing to do.",
-        "gaps": "What TASK.md asks for is not all there. Close the gaps by hand (Revise, "
+        "gaps": "What GOAL.md asks for is not all there. Close the gaps by hand (Revise, "
                 "Save, Codex) or let a run do it (Build > Start Run...).",
         "asking": "Nothing is missing, but something waits for you -- in Requests.",
         "red": "The floor comes first: the failing tests and gate errors are above; "
@@ -2354,7 +2354,7 @@ class Cockpit(tk.Tk):
 
     def check_goal(self) -> None:
         """Does the project meet its goal, as it stands? E runs the tests and the
-        gate, and on a green floor H' checks the result against TASK.md -- what a
+        gate, and on a green floor H' checks the result against GOAL.md -- what a
         run's last round says, without the run: no agent, no session, no file
         changed but the evidence (orchestrate.check). The tests and the call to H'
         take a while, so it works off the Tk thread; the verdict goes to Guidance,
@@ -2364,10 +2364,10 @@ class Cockpit(tk.Tk):
         if self._checking:
             self._set(self.guidance, "A check is already running.")
             return
-        path = Path(self.root_dir) / "TASK.md"
+        path = Path(self.root_dir) / "GOAL.md"
         if not path.is_file():
             self._set(self.guidance, f"No goal to check against: {path} does not exist. "
-                                     "Build > Edit Goal (TASK.md)... writes one.")
+                                     "Build > Edit Goal (GOAL.md)... writes one.")
             return
         task, root = path.read_text(encoding="utf-8"), self.root_dir
         self._checking = True
@@ -2399,7 +2399,7 @@ class Cockpit(tk.Tk):
         working, not as hung."""
         if not self._checking:
             return
-        lines = [f"Checking against TASK.md -- {self._fmt(time.monotonic() - self._check_start)}"]
+        lines = [f"Checking against GOAL.md -- {self._fmt(time.monotonic() - self._check_start)}"]
         for i, step in enumerate(orchestrate.CHECK_STEPS):
             state = "done" if i < self._check_step else (
                 "working ..." if i == self._check_step else "")
@@ -2750,7 +2750,7 @@ class Cockpit(tk.Tk):
             pass
         self._set(self.guidance, verdict + (
             "\nEverything it reached is coded, built and gated. Check Goal tells whether "
-            "the whole still meets TASK.md." if "DONE" in verdict else
+            "the whole still meets GOAL.md." if "DONE" in verdict else
             "\nThe window says where it stopped; the gate and Requests say what is open."))
 
     def run_agent(self) -> None:
@@ -3210,7 +3210,7 @@ class GroundworkDialog(tk.Toplevel):
 
         self.wants_run = tk.BooleanVar(value=False)
         ttk.Checkbutton(body, variable=self.wants_run, command=self._toggle_goal,
-                        text="An AGENT will build this -- write the goal (TASK.md) now"
+                        text="An AGENT will build this -- write the goal (GOAL.md) now"
                         ).grid(row=row, column=0, columnspan=4, sticky="w", pady=(12, 2))
         row += 1
         self.goal_frame = ttk.Frame(body)
@@ -3392,9 +3392,9 @@ class RunDialog(tk.Toplevel):
                              "E checks the floor and H' the goal.",
                   justify="left").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
 
-        ttk.Label(body, text="Goal (TASK.md):").grid(row=1, column=0, sticky="w", pady=3)
+        ttk.Label(body, text="Goal (GOAL.md):").grid(row=1, column=0, sticky="w", pady=3)
         self.task_entry = ttk.Entry(body, width=58)
-        self.task_entry.insert(0, str(Path(root_dir) / "TASK.md"))
+        self.task_entry.insert(0, str(Path(root_dir) / "GOAL.md"))
         self.task_entry.grid(row=1, column=1, sticky="we", pady=3)
         ttk.Button(body, text="Browse...", command=self._browse).grid(row=1, column=2, padx=4)
 

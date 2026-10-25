@@ -286,7 +286,7 @@ def run_window():
         {"type": "sge.run", "outcome": "asking", "rounds": 2,
          "why": "1 decision request awaits H"},
     ]
-    c._open_run_window(_FakeRun([json.dumps(e) for e in events]), str(c.proj / "TASK.md"), 5)
+    c._open_run_window(_FakeRun([json.dumps(e) for e in events]), str(c.proj / "GOAL.md"), 5)
     _check(str(c.draft_button.cget("state")) == "disabled", "Draft was not locked")
     _check(str(c.save_button.cget("state")) == "disabled", "Save was not locked")
     _check(c.autonomy_scale.instate(["disabled"]), "the slider stayed live during a run")
@@ -331,7 +331,7 @@ def run_window_comes_back():
     _check("No run" in said and ".sge" in said, said)
 
     done = [json.dumps({"type": "sge.run", "outcome": "done", "rounds": 1, "why": "met"})]
-    c._open_run_window(_FakeRun(done), str(c.proj / "TASK.md"), 5)
+    c._open_run_window(_FakeRun(done), str(c.proj / "GOAL.md"), 5)
     _settle(c)
     win = c._run_win
     close = next(w for w in _walk(win) if isinstance(w, ttk.Button) and w.cget("text") == "Close")
@@ -347,7 +347,7 @@ def run_window_comes_back():
     shown = "\n".join(w.get("1.0", "end") for w in _walk(win) if isinstance(w, tk.Text))
     _check("RUN DONE" in shown, shown)
 
-    c._open_run_window(_FakeRun(done), str(c.proj / "TASK.md"), 5)
+    c._open_run_window(_FakeRun(done), str(c.proj / "GOAL.md"), 5)
     _settle(c)
     _check(not win.winfo_exists() and c._run_win is not win, "the old run window stayed")
 
@@ -371,7 +371,7 @@ def run_dialog_modes():
     import orchestrate
     c = _cockpit()
     app.RunDialog.grab_set = lambda self: None     # modal needs a viewable window
-    (c.proj / "TASK.md").write_text("# Task\n", encoding="utf-8")
+    (c.proj / "GOAL.md").write_text("# Task\n", encoding="utf-8")
 
     def radios(d):
         return {w.cget("text").split(" --")[0]: w for w in _walk(d)
@@ -421,7 +421,7 @@ def run_window_unsupervised():
          "mode": "unsupervised", "review": ["accepted: svc.tkwin -> ARCHITECTURE.md: "
                                             "ADR: use tkinter."]},
     ]
-    c._open_run_window(_FakeRun([json.dumps(e) for e in events]), str(c.proj / "TASK.md"),
+    c._open_run_window(_FakeRun([json.dumps(e) for e in events]), str(c.proj / "GOAL.md"),
                        5, unsupervised=True)
     for _ in range(400):
         if c._run is None:
@@ -505,7 +505,7 @@ def new_project_suggests_a_goal():
     _check("A pong game against a bot." in said and "arrow keys move the paddle" in said, said)
     _check("the logic runs without a window" in d.goal["always"].get("1.0", "end"), "always")
     _check("It is your goal" in d.suggest_status.cget("text"), d.suggest_status.cget("text"))
-    _check(not (c.proj / "TASK.md").exists(), "a suggestion wrote TASK.md")
+    _check(not (c.proj / "GOAL.md").exists(), "a suggestion wrote GOAL.md")
     d._cancel()
 
 
@@ -525,7 +525,7 @@ def new_project_over_a_floor_keeps_the_dialog():
     d._ok()
     _check(d.result is None, "a floor was offered over an existing one")
     _check(said and "already holds a root node" in said[0], str(said))
-    _check("Edit Goal (TASK.md)" in said[0], "the way to change the goal is not named")
+    _check("Edit Goal (GOAL.md)" in said[0], "the way to change the goal is not named")
     _check(d.winfo_exists(), "the dialog closed and took the input with it")
     _check("A pong game" in d.goal["behaviours"].get("1.0", "end"), "the input is gone")
     d._cancel()
@@ -663,7 +663,7 @@ def codex_builds_its_context():
 
 
 def check_goal_says_the_verdict():
-    """Build > Check Goal: E and H' judge the project against TASK.md with no
+    """Build > Check Goal: E and H' judge the project against GOAL.md with no
     agent. The verdict goes to Guidance -- the editor, and a draft in it, stay
     as they are -- and nothing starts without a goal or during a run."""
     import types
@@ -676,7 +676,7 @@ def check_goal_says_the_verdict():
     said = c.guidance.get("1.0", "end")
     _check("No goal to check against" in said, said)
 
-    (c.proj / "TASK.md").write_text("# Task\n", encoding="utf-8")
+    (c.proj / "GOAL.md").write_text("# Task\n", encoding="utf-8")
     seen = []
 
     shown = []
@@ -686,7 +686,7 @@ def check_goal_says_the_verdict():
         for step in app.orchestrate.CHECK_STEPS:            # what the real one says
             progress(step)
             shown.append(c.guidance.get("1.0", "end"))
-        return {"verdict": "gaps", "why": "H' names 1 gap(s) against TASK.md",
+        return {"verdict": "gaps", "why": "H' names 1 gap(s) against GOAL.md",
                 "failures": [], "gaps": ["no test for the tkinter window"], "waiting": [],
                 "closed": [], "summary": "", "requests": [], "model": "m"}
     app.orchestrate.check = check
@@ -696,7 +696,7 @@ def check_goal_says_the_verdict():
     _check(seen == ["# Task\n"], f"checked against {seen}")
     _check("[1/2] E runs the tests" in shown[0] and "working" in shown[0], shown[0])
     _check("[1/2] E runs the tests -- the whole build -- and the gate   done" in shown[1]
-           and "[2/2] H' reads TASK.md" in shown[1] and "minute or two" in shown[1],
+           and "[2/2] H' reads GOAL.md" in shown[1] and "minute or two" in shown[1],
            shown[1])
     _check("CHECK     GAPS" in said and "gap       no test for the tkinter window" in said,
            said)
@@ -798,7 +798,7 @@ def find_in_any_text():
     _check(not c.view.tag_ranges("find") and not c.view.tag_ranges("find_current"),
            "closing left marks behind")
 
-    (c.proj / "TASK.md").write_text("# Task\n\nfind me here\n", encoding="utf-8")
+    (c.proj / "GOAL.md").write_text("# Task\n\nfind me here\n", encoding="utf-8")
     c.edit_goal()
     _settle(c)
     win = [w for w in c.winfo_children() if isinstance(w, tk.Toplevel)][-1]
@@ -846,18 +846,18 @@ def compact_shows_a_draft_and_a_lost_promise():
 
 
 def find_in_specs_and_open_a_gap():
-    """Find in Specs lists every line holding the words -- specs and TASK.md -- and a
+    """Find in Specs lists every line holding the words -- specs and GOAL.md -- and a
     double-click opens it, marked; a gap Check Goal locates is a link to its place."""
     import types
     import app
     c = _cockpit()
     app.threading = types.SimpleNamespace(Thread=_InlineThread)
     c.after = lambda ms, fn, *args: fn(*args)
-    (c.proj / "TASK.md").write_text("# Task\n\n- the window is drawn with tkinter\n",
+    (c.proj / "GOAL.md").write_text("# Task\n\n- the window is drawn with tkinter\n",
                                     encoding="utf-8")
     win = c.find_in_specs("tkinter")
     rows = {win._tree.item(i, "values")[0]: i for i in win._tree.get_children()}
-    _check({"TASK.md", "svc.tkwin"} <= set(rows), f"hits: {sorted(rows)}")
+    _check({"GOAL.md", "svc.tkwin"} <= set(rows), f"hits: {sorted(rows)}")
 
     win._tree.focus(rows["svc.tkwin"])
     win._open()
@@ -866,10 +866,10 @@ def find_in_specs_and_open_a_gap():
     _check(marked and "tkinter" in c.view.get(marked[0], marked[1]).lower(),
            "the words are not marked")
 
-    win._tree.focus(rows["TASK.md"])
+    win._tree.focus(rows["GOAL.md"])
     win._open()
     goal = [w for w in c.winfo_children() if getattr(w, "_editor", None)][-1]
-    _check(goal._editor.tag_ranges("find_current"), "TASK.md opened without the mark")
+    _check(goal._editor.tag_ranges("find_current"), "GOAL.md opened without the mark")
 
     spec = c.proj / "gui" / "SPEC.md"
     line = next(n for n, t in enumerate(spec.read_text().splitlines(), 1) if "choose()" in t)
@@ -911,7 +911,7 @@ def gate_clears_soft_and_shows_what():
 
 
 def edit_goal_with_p():
-    """For a project that exists: TASK.md in an editor, P's proposal in its place,
+    """For a project that exists: GOAL.md in an editor, P's proposal in its place,
     written only by Save."""
     import types
     import app
@@ -919,7 +919,7 @@ def edit_goal_with_p():
     app.threading = types.SimpleNamespace(Thread=_InlineThread)
     app.llm.missing = lambda role: []
     app.planner.propose_goal = _ProposingPlanner().propose_goal
-    task = c.proj / "TASK.md"
+    task = c.proj / "GOAL.md"
     task.write_text("# Task\n\na game like pong\n\n## What it must do\n\n"
                     "- A pong game against a bot.\n", encoding="utf-8")
     c.edit_goal()

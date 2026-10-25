@@ -232,7 +232,7 @@ def test_a_supervised_run_does_not_stand_in_for_h(graph_root):
 # ---- starting one ----------------------------------------------------------------
 
 def test_an_unsupervised_run_needs_the_delegation(tmp_path, monkeypatch, capsys):
-    task = tmp_path / "TASK.md"
+    task = tmp_path / "GOAL.md"
     task.write_text("# Task", encoding="utf-8")
     monkeypatch.setattr(orchestrate, "_load_env", lambda: None)
     monkeypatch.setattr(orchestrate, "run", lambda *a, **k: pytest.fail("must not start"))
@@ -268,7 +268,7 @@ def test_the_reviewer_decides_the_proposal_as_worded(monkeypatch):
     assert (out["decision"], out["confidence"]) == ("reject", 0.8)
     prompt = requests[0]["messages"][0]["content"]
     assert "Decide the proposal AS WORDED" in prompt and "H reviews every answer" in prompt
-    assert "proposal: p" in prompt and "TASK.md:\nthe task" in prompt
+    assert "proposal: p" in prompt and "GOAL.md:\nthe task" in prompt
 
 
 def test_an_answer_that_is_neither_accept_nor_reject_is_no_answer(monkeypatch):
@@ -301,7 +301,7 @@ def test_cli_run_starts_one_with_the_same_words(tmp_path, monkeypatch):
     assert argv[1] == orchestrate.first_prompt(True)
     assert "--unsupervised" in argv and "--readable" in argv
     assert argv[argv.index("--max-rounds") + 1] == "3"
-    assert argv[argv.index("--task") + 1] == str(tmp_path / "TASK.md")
+    assert argv[argv.index("--task") + 1] == str(tmp_path / "GOAL.md")
 
 
 def test_cli_run_refuses_what_is_not_ready(tmp_path, monkeypatch, capsys):

@@ -167,7 +167,7 @@ may accept a breaking change to a consumed component contract once E finds it
 migrated (`cli.py decide`); zones stay with H, and H can overrule every
 acceptance. The run is built as an operating mode, not a value anyone sets: the intent
 author is an agent, and the run goes in rounds -- E checks the floor, H' the
-goal against TASK.md, and the agent is resumed with what is missing
+goal against GOAL.md, and the agent is resumed with what is missing
 (cockpit/orchestrate.py, engine/iteration.py). Unsupervised, H' also answers
 the decision requests between rounds, in H's place, and decides what the
 delegation lets it; every answer is an ADR that waits for H's review
@@ -287,7 +287,7 @@ Reviewer (H'), in an UNSUPERVISED run:
   - MUST record every answer as an ADR in ARCHITECTURE.md that names H' as the
     one who gave it -- a change to that file is HARD and only H accepts it, so
     every answer waits for H's review, and a rejected one blocks the gate
-  - MUST NOT reword a proposal or put its own in place of it, change TASK.md,
+  - MUST NOT reword a proposal or put its own in place of it, change GOAL.md,
     declare or lift a zone, or accept a HARD change outside the delegation
   - leaves a request OPEN when it is unsure (below the fixed confidence guard):
     that request waits for H, as in a supervised run

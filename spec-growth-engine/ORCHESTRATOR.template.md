@@ -23,12 +23,12 @@ method          {{METHOD_DOCS}}
 
 Every command below is `{{SGE_CLI}} <command> {{SPEC_ROOT}} ...`.
 
-Read `TASK.md` for the goal. Read the rest of this file for your role, and
+Read `GOAL.md` for the goal. Read the rest of this file for your role, and
 `AGENTS.md` for the method.
 
 ## Your role
 
-The human architect **H** wrote the goal (`TASK.md`), set the project up, and
+The human architect **H** wrote the goal (`GOAL.md`), set the project up, and
 decides what is above you. You turn the goal into a **decomposition** and, for
 every node, an **intent**: what the node is for and what it must do, in plain
 words, with examples. You do not write specifications or code. Others do, and
@@ -93,7 +93,7 @@ Every call to P and C is logged with the model that made it.
 
 ## How the graph grows — you decide it
 
-Growth is yours. H grows the GOAL (the increments in `TASK.md`, the root, the
+Growth is yours. H grows the GOAL (the increments in `GOAL.md`, the root, the
 containers -- or, in an unsupervised run, H' authorises a change to them that
 you asked for); you grow the GRAPH below the containers to meet it; P formalizes
 one step at a time, C implements it, E checks the consequences. The method is
@@ -247,7 +247,7 @@ HARD changes         the delegation is on: between rounds H' decides the migrate
                      stays pending for H -- keep working.
 ```
 
-What stays H's even here: `TASK.md`, the zones H declared `protected`, and every
+What stays H's even here: `GOAL.md`, the zones H declared `protected`, and every
 answer H' gave -- H accepts or rejects each one afterwards, and a rejected one
 blocks the gate until the work is taken back. You still write no ADR yourself,
 and you change no given file without an accepted answer that names the change.
@@ -255,7 +255,7 @@ and you change no given file without an accepted answer that names the change.
 ## When you stop — the run checks, and may send you back
 
 The run goes in **rounds**. When you stop, E records the tests and runs the
-gate, and H' checks `TASK.md` — everything it says the system must do, must
+gate, and H' checks `GOAL.md` — everything it says the system must do, must
 always be true, and must reach to be done — against the specs and the tests. If something is missing, you are resumed in
 the same session, with your memory of it, and told what: E's failures, or the
 gaps H' found. The number of rounds is limited.

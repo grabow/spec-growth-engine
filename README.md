@@ -32,7 +32,7 @@ LAYER 1   spec-code divergence                SPEC.md, ARCHITECTURE.md, .sge/
           person and the cockpit are a COMPLETE use of it -- no agent, no goal
           file, no run, and no API key.
 
-LAYER 2   agent-driven development            TASK.md, the manuals, the runs
+LAYER 2   agent-driven development            GOAL.md, the manuals, the runs
           An orchestrated run in which an AGENT writes the node intents, asks
           the planner for specs and the coder for code, and is sent back by a
           deterministic rule until the goal is met. Judgement is allowed here,
@@ -42,6 +42,31 @@ LAYER 2   agent-driven development            TASK.md, the manuals, the runs
 An autonomous run is worth only as much as the deterministic instance that
 measures it afterwards. Layer 1 does not need layer 2; layer 2 cannot exist
 without layer 1.
+
+## Two applications
+
+The repository ships two desktop applications over the same engine. They differ
+in what you write, not in what is checked: both are held by the same gate, and a
+project started in one opens in the other.
+
+```text
+COCKPIT        cockpit/app.py             spec-driven: you write what each node is
+               the workbench              for, the planner drafts its SPEC.md, you
+                                          decide at every draft -- the graph grows
+                                          by hand. MANUAL.md walks through it.
+
+GOAL COCKPIT   cockpit/goal_cockpit.py    goal-driven: you write the goal once, in
+               a goal and Start           your own words (GOAL.md), press Start, and
+                                          an agent builds it in a chain of runs. You
+                                          are asked only what is yours to answer;
+                                          when the goal is met, it proposes what
+                                          could come next. GOAL-COCKPIT.md
+                                          describes it.
+```
+
+The specs stay the governing artefact in both: in the goal cockpit an agent
+writes them from the goal, and the gate holds the code to them exactly as it
+does for specs you wrote yourself.
 
 ## Who does what
 
@@ -67,7 +92,8 @@ always runs and always blocks. See
 New to it? [`cockpit/MANUAL.md`](cockpit/MANUAL.md) walks through the cockpit step
 by step, with screenshots -- a small program built from nothing, every button
 explained. To see an agent build something on its own, start with
-[the Pong quick start](cockpit/QUICKSTART.md).
+[the Pong quick start](cockpit/QUICKSTART.md), or open the goal cockpit
+([`cockpit/GOAL-COCKPIT.md`](cockpit/GOAL-COCKPIT.md)) and write a goal.
 
 Requirements:
 
@@ -86,13 +112,14 @@ git clone https://github.com/grabow/spec-growth-engine.git
 cd spec-growth-engine/cockpit
 uv sync --group dev
 uv run python app.py                  # the cockpit, on the bundled example
+uv run python goal_cockpit.py         # the goal cockpit: a goal, then Start
 uv run pytest -q                      # the test suite
 ```
 
 In the cockpit, **Open > New Project...** lays the floor of a new project in
 any directory: a root, a first container with its code layout and build
 manifest, the invariants that hold everywhere, and -- if an agent is to build
-it -- the goal (`TASK.md`). From there you grow it node by node: describe what
+it -- the goal (`GOAL.md`). From there you grow it node by node: describe what
 a node is for, let the planner draft its `SPEC.md` (or write it yourself), and
 let the gate tell you what is missing.
 
@@ -105,7 +132,7 @@ uv run python cli.py gate ~/work/notes          # the commit gate: validate + dr
                                                 # on a pass E accepts what is SOFT
 uv run python cli.py install-hook ~/work/notes  # in a git repo: the gate on every commit
 uv run python cli.py run ~/work/notes           # an agent grows it, in rounds
-uv run python cli.py check ~/work/notes         # does it meet TASK.md? (H', no agent)
+uv run python cli.py check ~/work/notes         # does it meet GOAL.md? (H', no agent)
 ```
 
 The gate is offline and needs no key.
@@ -165,8 +192,9 @@ key.
 
 ```text
 cockpit/               the tool: engine (engine/), model-backed roles (agent/),
-                       the Tk cockpit (app.py), the CLI (cli.py), the run
-                       driver (orchestrate.py), tests, and two example graphs
+                       the Tk cockpit (app.py), the goal cockpit
+                       (goal_cockpit.py), the CLI (cli.py), the run driver
+                       (orchestrate.py), tests, and two example graphs
 spec-growth-engine/    the method: concept, glossary, governance, lifecycle,
                        autonomy, and the templates a project is laid from
 ```

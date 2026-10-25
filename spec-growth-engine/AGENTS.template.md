@@ -32,7 +32,7 @@ Run the gate with:
 {{SGE_CLI}} gate {{SPEC_ROOT}}
 ```
 
-Read `TASK.md` for what to build. Read the rest of this file for how.
+Read `GOAL.md` for what to build. Read the rest of this file for how.
 
 ## The method itself — read this before you start
 

@@ -26,7 +26,7 @@ def test_the_plan_writes_nothing(tmp_path):
 
 
 def test_the_plan_is_the_floor_and_the_manuals_and_stops_there():
-    """No component, no TASK.md, no run: the graph belongs to whoever grows it
+    """No component, no GOAL.md, no run: the graph belongs to whoever grows it
     and the goal is H's prose."""
     kinds = [type(a).__name__ for a in groundwork.plan(_ANSWERS)]
     assert kinds == ["WriteRoot", "AddContainer", "WriteFloor", "AcceptAll",
@@ -202,15 +202,15 @@ _GOAL = {"behaviours": "read add URL TITLE prints the id\nread list prints every
 
 
 def test_no_goal_is_written_unless_one_was_given(tmp_path):
-    """H at the cockpit needs no TASK.md: the goal is in their head (3.12)."""
+    """H at the cockpit needs no GOAL.md: the goal is in their head (3.12)."""
     _floor(tmp_path)
-    assert not (tmp_path / "TASK.md").exists()
+    assert not (tmp_path / "GOAL.md").exists()
     assert not any(isinstance(a, groundwork.WriteTask) for a in groundwork.plan(_ANSWERS))
 
 
 def test_the_goal_carries_the_persons_words_and_the_methods_standard(tmp_path):
     _floor(tmp_path, **_GOAL)
-    task = (tmp_path / "TASK.md").read_text(encoding="utf-8")
+    task = (tmp_path / "GOAL.md").read_text(encoding="utf-8")
     assert "- read add URL TITLE prints the id" in task          # as written
     assert "## What must always be true" in task
     assert "- the list is still there tomorrow" in task
@@ -222,7 +222,7 @@ def test_the_goal_carries_the_persons_words_and_the_methods_standard(tmp_path):
 
 def test_the_sections_a_task_does_not_need_stay_out(tmp_path):
     _floor(tmp_path, behaviours="one thing", always="", out_of_scope="")
-    task = (tmp_path / "TASK.md").read_text(encoding="utf-8")
+    task = (tmp_path / "GOAL.md").read_text(encoding="utf-8")
     assert "## What must always be true" not in task and "## Out of scope" not in task
     assert "## Done means" in task, "the yardstick is never optional"
 
@@ -232,17 +232,17 @@ def test_three_prompts_for_the_three_kinds_of_statement():
     last of those is the one the method fills in."""
     assert [key for key, _ask, _hint in groundwork.TASK_PROMPTS] == [
         "behaviours", "always", "out_of_scope"]
-    assert len(groundwork.DONE_MEANS) == 4
+    assert len(groundwork.DONE_MEANS) == 5
 
 
 def test_the_cli_writes_the_goal_from_flags(tmp_path, capsys):
     assert cli.main(["init", str(tmp_path), "--id", "shop", "--container", "api",
                      "--does", "shop add ITEM", "--always", "prices are integers",
                      "--not-this", "a web interface"]) == 0
-    task = (tmp_path / "TASK.md").read_text(encoding="utf-8")
+    task = (tmp_path / "GOAL.md").read_text(encoding="utf-8")
     assert "- shop add ITEM" in task and "- prices are integers" in task
     assert "- a web interface" in task
-    assert "read TASK.md once more" in capsys.readouterr().out
+    assert "read GOAL.md once more" in capsys.readouterr().out
 
 
 
@@ -251,12 +251,12 @@ def test_the_cli_writes_the_goal_from_flags(tmp_path, capsys):
 def test_the_task_comes_from_the_method_s_template(tmp_path):
     """Its structure and its "Done means" are the method's, and they live where
     the manuals' templates live -- editable without reading Python."""
-    template = groundwork.TASK_TEMPLATE.read_text(encoding="utf-8")
+    template = groundwork.GOAL_TEMPLATE.read_text(encoding="utf-8")
     for key in ("PURPOSE", "MUST_DO", "ALWAYS", "OUT_OF_SCOPE"):
         assert "{{" + key + "}}" in template
     _floor(tmp_path, **_GOAL)
-    task = (tmp_path / "TASK.md").read_text(encoding="utf-8")
-    assert "{{" not in task and "TASK.md starts here" not in task
+    task = (tmp_path / "GOAL.md").read_text(encoding="utf-8")
+    assert "{{" not in task and "GOAL.md starts here" not in task
     assert task.startswith("# Task\n")
     for line in groundwork.DONE_MEANS:
         assert f"- {line}" in template
@@ -281,13 +281,13 @@ def test_the_answers_are_recorded_with_the_floor(tmp_path):
 def test_a_floor_laid_like_another_is_the_same_floor(tmp_path):
     first, second = tmp_path / "first", tmp_path / "second"
     _floor(first, **_GOAL)
-    (first / "TASK.md").write_text((first / "TASK.md").read_text(encoding="utf-8")
+    (first / "GOAL.md").write_text((first / "GOAL.md").read_text(encoding="utf-8")
                                    + "\nEdited after the floor was laid.\n", encoding="utf-8")
     groundwork.apply(second, groundwork.like(first))
     for name in ("SPEC.md", "ARCHITECTURE.md"):
         assert (second / name).read_text(encoding="utf-8") == \
             (first / name).read_text(encoding="utf-8"), name
-    assert "Edited after the floor was laid." in (second / "TASK.md").read_text(encoding="utf-8")
+    assert "Edited after the floor was laid." in (second / "GOAL.md").read_text(encoding="utf-8")
     assert groundwork.answers_of(second) == groundwork.answers_of(first)
 
 

@@ -19,7 +19,7 @@ COCKPIT = Path(__file__).resolve().parents[1]
 
 def _ready(tmp_path, monkeypatch):
     """A project a run could start on: a root, the goal, both manuals, endpoints."""
-    for name in ("SPEC.md", "TASK.md", "ORCHESTRATOR.md", "AGENTS.md"):
+    for name in ("SPEC.md", "GOAL.md", "ORCHESTRATOR.md", "AGENTS.md"):
         (tmp_path / name).write_text(f"# {name}\n", encoding="utf-8")
     monkeypatch.setattr(llm, "missing", lambda role: [])
     monkeypatch.setattr(orchestrate.shutil, "which", lambda name: f"/usr/bin/{name}")
@@ -30,7 +30,7 @@ def test_a_ready_project_has_no_blockers(tmp_path, monkeypatch):
     assert orchestrate.blockers(_ready(tmp_path, monkeypatch)) == []
 
 
-@pytest.mark.parametrize("missing,says", [("TASK.md", "no goal"),
+@pytest.mark.parametrize("missing,says", [("GOAL.md", "no goal"),
                                           ("ORCHESTRATOR.md", "the intent author"),
                                           ("AGENTS.md", "the method"),
                                           ("SPEC.md", "no spec root")])
@@ -54,7 +54,7 @@ def test_a_role_without_an_endpoint_blocks_the_run(tmp_path, monkeypatch):
 def test_a_goal_elsewhere_is_accepted(tmp_path, monkeypatch):
     """The goal may live outside the spec root -- `--task FILE`."""
     root = _ready(tmp_path, monkeypatch)
-    (root / "TASK.md").unlink()
+    (root / "GOAL.md").unlink()
     other = tmp_path.parent / "elsewhere.md"
     other.write_text("# goal\n", encoding="utf-8")
     assert orchestrate.blockers(root, other) == []
@@ -62,7 +62,7 @@ def test_a_goal_elsewhere_is_accepted(tmp_path, monkeypatch):
 
 def test_the_first_prompt_says_where_the_method_is_and_how_to_end():
     prompt = orchestrate.first_prompt()
-    assert "ORCHESTRATOR.md" in prompt and "TASK.md" in prompt
+    assert "ORCHESTRATOR.md" in prompt and "GOAL.md" in prompt
     assert "DONE" in prompt and "BLOCKED" in prompt
     assert str((COCKPIT.parent / "spec-growth-engine")) in prompt
 

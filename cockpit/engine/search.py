@@ -1,11 +1,11 @@
-"""Find words in what the human writes: TASK.md, ARCHITECTURE.md and every
+"""Find words in what the human writes: GOAL.md, ARCHITECTURE.md and every
 SPEC.md -- deterministic, no model.
 
   find(root, nodes, query)          every line holding `query`, case ignored
   locate(root, nodes, where, quote) the line where `quote` starts in one of them
 
 A label names each file the way the cockpit opens it: the node's id for a
-SPEC.md, else "TASK.md" or "ARCHITECTURE.md". `locate` is what makes a gap H'
+SPEC.md, else "GOAL.md" or "ARCHITECTURE.md". `locate` is what makes a gap H'
 names openable: it quotes a few words from where the gap sits, and a SPEC.md's
 YAML wraps long text over lines, so the words are matched with whitespace
 collapsed -- across a line break too.
@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-GOAL, ARCHITECTURE = "TASK.md", "ARCHITECTURE.md"
+GOAL, ARCHITECTURE = "GOAL.md", "ARCHITECTURE.md"
 
 
 def files(root: str | Path, nodes: dict[str, dict]) -> list[tuple[str, Path]]:

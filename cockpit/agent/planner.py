@@ -8,6 +8,7 @@ becomes truth. The key is read from the environment / .env; never hardcode it
 """
 from __future__ import annotations
 
+import json
 
 import frontmatter
 import yaml
@@ -542,13 +543,13 @@ def one_line(prompt: str, model: str | None = None) -> str:
     return text.splitlines()[0].strip().strip('"') if text else ""
 
 
-# ---- the goal of a run (TASK.md): P proposes, H decides -----------------------------
+# ---- the goal of a run (GOAL.md): P proposes, H decides -----------------------------
 
 _GOAL_TOOL = {
     "type": "function",
     "function": {
         "name": "emit_goal",
-        "description": "Propose a fuller goal (TASK.md) for the person to edit.",
+        "description": "Propose a fuller goal (GOAL.md) for the person to edit.",
         "parameters": {
             "type": "object",
             "required": ["must_do", "always", "out_of_scope"],
@@ -565,7 +566,7 @@ _GOAL_TOOL = {
 }
 
 _GOAL_GUIDE = (
-    "You help a person state the GOAL of a software project (its TASK.md) before an "
+    "You help a person state the GOAL of a software project (its GOAL.md) before an "
     "agent builds it. Another model will check the finished system against this goal, "
     "statement by statement -- a statement it cannot check is worth nothing, and a "
     "behaviour nobody wrote down will not be built, or will be built by guessing. The "
@@ -588,6 +589,100 @@ _GOAL_GUIDE = (
     "contradict an invariant of ARCHITECTURE.md. Keep it to what a first version needs, "
     "not everything conceivable. Call emit_goal."
 )
+
+
+_EXTEND_TOOL = {
+    "type": "function",
+    "function": {
+        "name": "emit_extensions",
+        "description": "Propose what the goal could become next, for the person to pick from.",
+        "parameters": {
+            "type": "object",
+            "required": ["extensions"],
+            "properties": {
+                "extensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["title", "why", "must_do"],
+                        "properties": {
+                            "title": {"type": "string",
+                                      "description": "a few words, how it reads in a list"},
+                            "why": {"type": "string",
+                                    "description": "one sentence: why this is the next step"},
+                            "must_do": {"type": "array", "items": {"type": "string"},
+                                        "description": "one observable behaviour per line"},
+                            "always": {"type": "array", "items": {"type": "string"},
+                                       "description": "what must hold, if the step needs it"},
+                        },
+                    },
+                },
+            },
+        },
+    },
+}
+
+_EXTEND_GUIDE = (
+    "A software project has met its goal (its GOAL.md). You propose what it could do "
+    "NEXT -- three to five separate steps, each one a person could choose on its own. "
+    "Another model will check the built system against whichever they pick, statement "
+    "by statement, so a statement it cannot check is worth nothing.\n"
+    "- Propose what the system does not do YET. Read what it already provides: do not "
+    "propose something that is there.\n"
+    "- Each step is small enough to be the goal of one run, and worth having on its "
+    "own: not a refactor, not a rewrite, not 'add tests' -- tests come with every "
+    "behaviour already.\n"
+    "- must_do: one line per behaviour a user can observe -- what they do, what the "
+    "system does in response, its rules, what it refuses. Concrete: numbers, keys, "
+    "names, limits.\n"
+    "- always: only what the step itself needs; leave it empty otherwise.\n"
+    "Say WHAT, never HOW: no components, modules, classes or files. The person edits "
+    "and confirms what you propose -- it stays THEIR goal."
+)
+
+
+def _objects(value) -> list[dict]:
+    """A list of OBJECTS as the model sends it -- an array, or one JSON-encoded into
+    a string. Not engine.assist._items: that one makes every element a string,
+    and a step turned into its own repr is no step at all."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+    return [v for v in value if isinstance(v, dict)] if isinstance(value, list) else []
+
+
+def propose_extensions(task: str, provides: list[str] | None = None,
+                       *, model: str | None = None) -> list[dict] | None:
+    """P's proposals for what a met goal could become next: a list of
+    {title, why, must_do, always} -- or None for an answer without a usable one.
+    Raises RuntimeError when P is unavailable. It proposes; the person picks,
+    edits and decides (extend.suggest, the goal cockpit's window)."""
+    from engine.assist import _items      # a list sent as a JSON string, as GLM does
+    client = _client("planner")
+    prompt = (
+        f"{_EXTEND_GUIDE}\n\n"
+        f"THE GOAL AS IT STANDS (GOAL.md):\n{task or '(empty)'}\n\n"
+        f"WHAT THE SYSTEM DOES NOW, from the contracts -- what each part provides, "
+        f"what always holds, and what it was accepted on:\n"
+        + ("\n".join(f"- {line}" for line in (provides or [])) or "(nothing yet)")
+    )
+    data, _ = _call_tool(client, _EXTEND_TOOL, prompt, model=model or planner_model())
+    if not data:
+        return None
+    out = []
+    for raw in _objects(data.get("extensions")):
+        must = [str(x).strip() for x in _items(raw.get("must_do")) if str(x).strip()]
+        if not must:
+            continue        # a step with nothing observable is not a step
+        out.append({
+            "title": str(raw.get("title") or "").strip() or must[0],
+            "why": str(raw.get("why") or "").strip(),
+            "must_do": must,
+            "always": [str(x).strip() for x in _items(raw.get("always")) if str(x).strip()],
+        })
+    return out or None
 
 
 def propose_goal(purpose: str, must_do: str, always: str = "", out_of_scope: str = "",

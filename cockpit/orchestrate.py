@@ -1,6 +1,6 @@
 """Run the intent author I in ROUNDS until the goal is met (AUTONOMY.md: the run).
 
-  uv run python orchestrate.py ROOT --task TASK.md [--max-rounds N] [--unsupervised]
+  uv run python orchestrate.py ROOT --task GOAL.md [--max-rounds N] [--unsupervised]
                                [--readable] PROMPT
 
 Usually started by the cockpit (Start a run...) or `cli.py run ROOT`, which
@@ -14,7 +14,7 @@ answers it between ROUNDS, in H's place, and H reviews every answer afterwards
 
 One `codex exec` session of I is one round. After it, E checks the floor (it
 records the tests and runs the gate) and, on a green floor, H' checks the goal
-(TASK.md against the specs and the tests). engine/iteration.py decides whether
+(GOAL.md against the specs and the tests). engine/iteration.py decides whether
 I resumes the SAME session -- `codex exec resume`, with its memory of the run --
 told what is missing, or the run stops, and why.
 
@@ -141,14 +141,14 @@ def goal(root: str, task: str, fl: dict, previous: list[str] = ()) -> dict:
 
 
 CHECK_STEPS = ("E runs the tests -- the whole build -- and the gate",
-               "H' reads TASK.md against the result")
+               "H' reads GOAL.md against the result")
 
 
 def check(root: str, task: str, *, check_floor=floor, check_goal=goal,
           progress=None) -> dict:
     """The goal check WITHOUT an agent: what a run's last round says about the
     project as it stands -- E measures, and on a green floor H' checks it against
-    TASK.md -- with no intent author to spend a session or touch a file. Nothing
+    GOAL.md -- with no intent author to spend a session or touch a file. Nothing
     is written but what the tests and the gate always record (the evidence, the
     SOFT changes E clears) and the audit log.
 
@@ -182,7 +182,7 @@ def check(root: str, task: str, *, check_floor=floor, check_goal=goal,
     if out["gaps"]:
         return {**out, "verdict": "gaps",
                 "why": f"the floor is green, but H' names {len(out['gaps'])} gap(s) "
-                       "against TASK.md"}
+                       "against GOAL.md"}
     if waits or out["waiting"]:
         return {**out, "verdict": "asking",
                 "why": "nothing is missing, but something waits for you"}
@@ -223,7 +223,7 @@ def check_text(result: dict) -> str:
     if result["summary"]:
         lines.append(f"H' says   {result['summary']}")
     if result["model"]:
-        lines.append(f"checked   by H' ({result['model']}) against TASK.md")
+        lines.append(f"checked   by H' ({result['model']}) against GOAL.md")
     return "\n".join(lines)
 
 
@@ -233,13 +233,13 @@ UNSUPERVISED_NOTE = ("This run is UNSUPERVISED: nobody but H' answers your decis
 
 
 def first_prompt(unsupervised: bool = False) -> str:
-    """The prompt a run starts with: read the manual, the goal is in TASK.md, and
+    """The prompt a run starts with: read the manual, the goal is in GOAL.md, and
     end with DONE or BLOCKED. It says nothing about the work itself -- that is
-    TASK.md's job, and a prompt that repeats it is a second goal nobody checks.
+    GOAL.md's job, and a prompt that repeats it is a second goal nobody checks.
     The cockpit and `cli.py run` both start with it."""
     method = HERE.parent / "spec-growth-engine"
     return ("Read ORCHESTRATOR.md in this directory and follow it exactly. Your task is "
-            f"described in TASK.md. The method documents are in {method}; the engine is "
+            f"described in GOAL.md. The method documents are in {method}; the engine is "
             "reached through the command the manual names, and is not yours to read. Work "
             "until the task is done, or until you are blocked in a way you cannot resolve "
             "honestly -- in that case stop and explain what blocked you. End your last "
@@ -260,7 +260,7 @@ def blockers(root: str | Path, task: str | Path | None = None,
     out = []
     if not (root / "SPEC.md").is_file():
         out.append(f"no spec root: {root}/SPEC.md is missing (New Project..., or cli.py init)")
-    goal = Path(task) if task else root / "TASK.md"
+    goal = Path(task) if task else root / "GOAL.md"
     if not goal.is_file():
         out.append(f"no goal: {goal} is missing -- it is what H' checks the run against")
     for name, who in (("ORCHESTRATOR.md", "the intent author"),
@@ -646,7 +646,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="orchestrate", description=__doc__.split("\n")[0])
     p.add_argument("root", help="the spec root the run grows")
     p.add_argument("prompt", help="the first round's prompt")
-    p.add_argument("--task", required=True, help="TASK.md: the goal H' checks against")
+    p.add_argument("--task", required=True, help="GOAL.md: the goal H' checks against")
     p.add_argument("--max-rounds", type=int, default=iteration.MAX_ROUNDS)
     p.add_argument("--unsupervised", action="store_true",
                    help="H' answers decision requests between rounds, in H's place "

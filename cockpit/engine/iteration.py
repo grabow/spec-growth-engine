@@ -8,7 +8,7 @@ nobody checked, and a run that stopped after one slice looked like a finished
 one.
 
 A ROUND is one session of I. After it, E checks the FLOOR -- it records the
-tests and runs the gate -- and, on a green floor, H' checks the GOAL: TASK.md
+tests and runs the gate -- and, on a green floor, H' checks the GOAL: GOAL.md
 against what E computed (`facts`; agent/reviewer.check_goal). Then this rule,
 E's and deterministic, decides: stop, or resume the SAME session
 (`codex exec resume`) with what is missing.
@@ -220,7 +220,7 @@ def resume_prompt(round_no: int, max_rounds: int, floor: dict | None,
                      "was run):")
         parts += [f"- {f}" for f in failures(floor)]
     elif goal and goal.get("gaps"):
-        parts.append("The floor is green. THE GOAL IS NOT MET -- H' checked TASK.md "
+        parts.append("The floor is green. THE GOAL IS NOT MET -- H' checked GOAL.md "
                      "against the specs and the tests and found:")
         parts += [f"- {g}" for g in goal["gaps"]]
     elif goal and "unavailable" in goal:
