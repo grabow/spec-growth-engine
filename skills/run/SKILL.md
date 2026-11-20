@@ -86,7 +86,9 @@ user's setting.
    ```
 
    (Before it: `sge roles . ...`, see above.) If it says the project is not
-   ready, tell the user what is missing and stop.
+   ready, tell the user what is missing and stop. If what is missing is the
+   delegation -- an unsupervised run needs it on -- the user turns it on with
+   `/sge:delegate on`; you do not.
    Then run `sge pending .`: if a decision request or a waiver waits for H, the
    work would rest on an unanswered question -- follow the `decide` skill first.
 
@@ -119,9 +121,11 @@ user's setting.
 
 ## What stays true whatever happens
 
-- `sge accept`, `sge reject`, `sge answer` and `sge delegate ... on|off` are H's
-  acts. You run them only inside the `decide` skill, with the user's answer in
-  hand -- never on your own judgment, and never to get a run to `DONE`.
+- `sge accept`, `sge reject` and `sge answer` are H's acts. You run them only
+  inside the `decide` skill, with the user's answer in hand -- never on your own
+  judgment, and never to get a run to `DONE`.
+- `sge delegate . on|off` is H's switch. It is set when the user types
+  `/sge:delegate on` or `off`, and by nothing else.
 - You do not edit `GOAL.md`, and none of the files the manual lists as given to
   you. When the work needs one changed, raise a decision request.
 - Do not read the engine's source to learn what it will accept. If a command is

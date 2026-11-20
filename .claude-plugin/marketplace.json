@@ -3,13 +3,19 @@
   "owner": {
     "name": "Hartwig Grabowski"
   },
+  "metadata": {
+    "description": "The Spec Growth Engine as a Claude Code plugin: skills, subagents and the engine they rely on."
+  },
   "plugins": [
     {
       "name": "sge",
       "source": "./",
       "description": "Work a GOAL.md off in rounds: an agent builds, a deterministic gate and an independent reviewer check, and the decisions that are yours are put in front of you.",
       "category": "development",
-      "homepage": "https://github.com/grabow/spec-growth-engine"
+      "homepage": "https://github.com/grabow/spec-growth-engine",
+      "author": {
+        "name": "Hartwig Grabowski"
+      }
     }
   ]
 }

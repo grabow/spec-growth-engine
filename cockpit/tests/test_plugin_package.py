@@ -39,9 +39,19 @@ def test_the_engine_is_where_the_wrappers_look_for_it():
 
 def test_every_skill_and_role_is_where_the_harness_reads_it():
     skills = sorted(p.parent.name for p in (REPO / "skills").glob("*/SKILL.md"))
-    assert skills == ["check", "decide", "extend", "goal", "run", "show"]
+    assert skills == ["check", "decide", "delegate", "extend", "goal", "run", "show"]
     agents = sorted(p.stem for p in (REPO / "agents").glob("*.md"))
     assert agents == ["coder", "planner", "reviewer"]
+
+
+def test_only_the_user_can_run_the_skill_that_sets_the_delegation():
+    # H's switch: a skill the agent could invoke would be the agent's switch
+    head = (REPO / "skills" / "delegate" / "SKILL.md").read_text(encoding="utf-8")
+    head = head.split("---")[1]
+    assert "disable-model-invocation: true" in head
+    for name in ("run", "decide", "check", "extend", "goal", "show"):
+        text = (REPO / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+        assert "sge delegate . on" not in text or "is H's switch" in text, name
 
 
 def test_the_install_line_names_this_plugin_and_this_marketplace():

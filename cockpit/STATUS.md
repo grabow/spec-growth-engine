@@ -178,6 +178,8 @@ Harness     the plugin (../plugin), in Claude Code:
             /sge:extend   a met goal: P proposes, H picks, GOAL.md grows
             /sge:check    does it meet GOAL.md, as it stands? no round, nothing changed
             /sge:show     open the cockpit on the project
+            /sge:delegate the delegation, shown or set [on|off] -- user-invoked only
+                          (disable-model-invocation): the agent cannot switch it
             subagents     sge:planner · sge:coder · sge:reviewer -- each started with
                           "Read <brief> and do what it says." and nothing else
 GUI menus   Open     Open · New Project... (lays the floor) · New Project Like... ·

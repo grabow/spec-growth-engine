@@ -20,6 +20,9 @@ subagents play the roles.
                              GOAL.md grows
 /sge:check                   does it meet GOAL.md, as it stands? nothing changed
 /sge:show                    open the cockpit on the project
+/sge:delegate [on|off]       the delegation: may the reviewer accept a narrow
+                             kind of HARD change in your place? Only you can
+                             run it; the agent cannot
 ```
 
 ## Who is who

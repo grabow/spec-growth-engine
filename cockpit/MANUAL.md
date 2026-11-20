@@ -10,8 +10,8 @@ Two places, with one job each:
 ```text
 your agent harness   where the WORK happens: the intent author (the harness's
 (Claude Code + the   agent), and the planner, the coder and the reviewer as
- plugin)             fresh subagents. Six skills: /sge:goal /sge:run /sge:decide
-                     /sge:extend /sge:check /sge:show
+ plugin)             fresh subagents. Seven skills: /sge:goal /sge:run
+                     /sge:decide /sge:extend /sge:check /sge:show /sge:delegate
 the cockpit          where you LOOK and DECIDE: the node graph, every spec, the
 (app.py)             gate's reports, the Requests that wait for you. It starts
                      no run and calls no model.
@@ -194,7 +194,10 @@ the delegation   off (default): every HARD change waits for you.
                  finds the node and every consumer tested after it. You confirm
                  or overrule each one afterwards. Zones (`protected: true`),
                  containers and ARCHITECTURE.md stay yours.
-                 `cli.py delegate ROOT on`, or the switch in the cockpit.
+                 You set it: /sge:delegate on (or off; without a word it
+                 shows how it stands), or the switch in the cockpit, or
+                 `cli.py delegate ROOT on`. The agent cannot: the skill
+                 only runs when you type it.
 unsupervised     /sge:run unsupervised -- needs the delegation on. Between
                  rounds the reviewer answers the decision requests in your
                  place, each as an ADR in ARCHITECTURE.md that waits for your
@@ -224,6 +227,7 @@ all.
 /sge:extend [wish]          a met goal: proposals, your choice, appended
 /sge:check                  does it meet GOAL.md, as it stands?
 /sge:show                   open the cockpit on the project
+/sge:delegate [on|off]      the delegation: show it, or set it -- only you can
 ```
 
 Which model plays a role: the intent author is the session's (`claude --model

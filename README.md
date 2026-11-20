@@ -113,6 +113,7 @@ You can use each skill when you need it.
 | `/sge:extend` | Add to a goal that is met: the planner proposes, you pick. |
 | `/sge:check` | Ask whether the project meets its goal as it stands. Nothing is changed. |
 | `/sge:show` | Open the cockpit: the graph of parts, every spec, what waits for you. |
+| `/sge:delegate on` | Let the reviewer accept a narrow kind of contract change in your place; you review each one afterwards. `off` takes it back. Needed for `/sge:run unsupervised`. Only you can run it. |
 
 <img src="cockpit/docs/manual/11-node-graph.png" width="520" alt="The cockpit's node graph">
 

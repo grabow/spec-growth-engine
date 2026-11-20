@@ -13,7 +13,7 @@ engine wrote. The engine calls no model and holds no key.
 
 ```text
 ../skills/   the harness side: /sge:goal  /sge:run  /sge:decide  /sge:extend
-                               /sge:check  /sge:show, and the three subagents
+                               /sge:check  /sge:show  /sge:delegate, and the three subagents
 cli.py       the engine side: every check, every record, every brief
 app.py       the cockpit: tree, graph, specs, Requests -- it starts no run
 ```

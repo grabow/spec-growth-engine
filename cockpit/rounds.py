@@ -263,7 +263,8 @@ def blockers(root: str | Path, task: str | Path | None = None,
                        f"(`cli.py manuals ROOT` renders both)")
     if unsupervised and not autonomy.delegated(root):
         out.append("the delegation is off: an unsupervised run needs it on "
-                   "(`cli.py delegate ROOT on` -- H's act)")
+                   "(H's act: `/sge:delegate on` in the harness, the switch in "
+                   "the cockpit, or `cli.py delegate ROOT on`)")
     return out
 
 
