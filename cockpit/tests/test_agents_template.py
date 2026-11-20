@@ -15,7 +15,6 @@ import pytest
 
 import cli
 import groundwork
-import orchestrate
 from engine import nodes as nodeops
 
 REPO = Path(__file__).resolve().parents[2]
@@ -220,7 +219,8 @@ def test_the_method_says_whose_judgement_the_slice_workflow_is():
     section = section[section.index("## 6. The slice workflow"):]
     section = section[:section.index("## 7.")]
     assert "INTENT AUTHOR" in section and "GOVERNANCE.md" in section
-    assert "H typing in the cockpit, or an agent" in section
+    assert "told node by node by H, or by itself in a run" in " ".join(
+        section.replace("> ", "").split())
     assert "ITERATIVE over slices" in section and "RECURSIVE, but only" in section
 
 
@@ -231,14 +231,14 @@ def test_the_role_definition_says_growth_is_the_intent_authors():
     assert "LIFECYCLE.md" in role, "the definition must point at the method, not restate it"
 
 
-def test_the_cockpit_tells_the_person_at_the_keyboard_the_same_thing():
+def test_the_readme_tells_a_person_the_same_thing():
     """Prose wraps, so compare with the whitespace collapsed: a reflow is
     formatting, a lost sentence is not."""
     readme = " ".join((REPO / "cockpit" / "README.md")
                       .read_text(encoding="utf-8").split())
-    assert "In the cockpit you are the INTENT AUTHOR (role I)" in readme
+    assert "How the graph grows is the intent author's to decide" in readme
     assert "one working vertical slice at a time" in readme
-    assert "decomposing as far as you know" in readme
+    assert "decomposing as far as is known" in readme
     assert "not early drafting" in readme
     assert "LIFECYCLE.md" in readme
 
@@ -265,9 +265,8 @@ def test_the_intent_author_uses_the_engine_and_does_not_read_it():
     body = ORCH_TEMPLATE.read_text(encoding="utf-8")
     assert "The ENGINE is a tool you USE" in body
     assert "do not read its source" in body and "that is a FINDING" in body
-    prompt = orchestrate.first_prompt()
-    assert "is not yours to read" in prompt
-    assert "the engine and its CLI in ../cockpit" not in prompt
+    skill = (REPO / "skills" / "run" / "SKILL.md").read_text(encoding="utf-8")
+    assert "Do not read the engine's source" in " ".join(skill.split())
 
 
 def test_a_given_file_stays_given_even_when_a_gap_demands_it():

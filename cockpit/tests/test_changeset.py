@@ -445,20 +445,14 @@ def test_no_next_when_only_the_status_moved(graph_root):
     assert reach["next"] == [] and "next:" not in changeset.report(change, reach)
 
 
-def test_cli_codes_the_affected_in_order_then_builds_and_gates(tmp_path, monkeypatch, capsys):
+def test_cli_names_the_affected_in_the_order_to_code_them(tmp_path, monkeypatch, capsys):
+    """`code --affected` codes nothing itself: each `code` is a piece of work for
+    C, started by the intent author -- it says in which order."""
     import cli
     from tests.test_evidence import _line
     _line(tmp_path)
-    coded = []
-    monkeypatch.setattr(cli, "cmd_code", lambda root, nid, instr: coded.append(nid) or 0)
-    monkeypatch.setattr(cli, "cmd_test", lambda root: 0)
-    monkeypatch.setattr(cli, "cmd_gate", lambda root: 0)
+    monkeypatch.setattr(cli, "cmd_code", lambda *a: pytest.fail("it must not code"))
     assert cli.main(["code", str(tmp_path), "svc.angle", "--affected"]) == 0
-    assert coded == ["svc.angle", "svc.rules"]
-    assert "AFFECTED DONE: 2 node(s) coded; tests pass, gate pass" in capsys.readouterr().out
-
-    coded.clear()
-    monkeypatch.setattr(cli, "cmd_code", lambda root, nid, instr: coded.append(nid) or 1)
-    assert cli.main(["code", str(tmp_path), "svc.angle", "--affected"]) == 1
-    assert coded == ["svc.angle"]                                   # stopped at the first
-    assert "AFFECTED STOPPED at svc.angle" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "affected, in order: svc.angle, svc.rules" in out
+    assert "then `test` and `gate`" in out

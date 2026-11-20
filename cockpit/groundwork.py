@@ -346,23 +346,6 @@ def goal_of(text: str) -> dict:
             "always": pick("what must always be true"), "out_of_scope": pick("out of scope")}
 
 
-def suggest_goal(purpose: str, behaviours: str, always: str, out_of_scope: str, planner,
-                 architecture: str = "", stack: str = "") -> dict | None:
-    """P proposes a fuller goal from what the person wrote; {behaviours, always,
-    out_of_scope} as text, one line each -- for the person to edit and confirm.
-    Proposes, never writes: GOAL.md is H's prose (3.12). None for an unusable
-    answer; RuntimeError when P is unavailable, for the caller to say."""
-    if (behaviours or "").strip() == "- TODO":
-        behaviours = ""
-    proposed = planner.propose_goal(purpose, behaviours, always, out_of_scope,
-                                    architecture=architecture, stack=stack)
-    if not proposed:
-        return None
-    return {"behaviours": "\n".join(proposed["must_do"]),
-            "always": "\n".join(proposed["always"]),
-            "out_of_scope": "\n".join(proposed["out_of_scope"])}
-
-
 def task_text(action: WriteTask) -> str:
     """GOAL.md from the template and the answers. Deterministic: the structure and
     the standard are the method's (spec-growth-engine/GOAL.template.md), every
@@ -416,7 +399,9 @@ def _values(root: Path) -> dict:
     code_dir = next((ln for ln in lines if ln.startswith("Code layout")), "")
     test_dir = next((ln for ln in lines if ln.startswith("A component owns its own tests")), "")
     return {
-        "SGE_CLI": f"uv run --project {cockpit} python {cockpit}/cli.py",
+        # SGE_ACTOR=I: the manuals are an AGENT's -- what it asks P for is recorded
+        # as the intent author's, not as H's (engine/intents.py)
+        "SGE_CLI": f"env SGE_ACTOR=I uv run --quiet --project {cockpit} python {cockpit}/cli.py",
         "SPEC_ROOT": str(root),
         "CONTAINER": f"{container}  ({label})" if container else "none yet -- propose one",
         "CODE_DIR": code_dir.replace("{container}", path) or "the container's layout invariant",
@@ -446,34 +431,3 @@ def manuals(root: str | Path) -> dict[str, str]:
                      f"\n     (or Refresh Manuals in the cockpit) renders it again. -->\n\n"
                      + body)
     return out
-
-
-def endpoints() -> list[tuple[str, str]]:
-    """(role, what it can do) per model-backed role -- what a run would find. A
-    report, never a change: keys live in cockpit/.env and are H's business."""
-    from agent import llm
-    out = []
-    for role in llm.ROLES:
-        endpoint = llm.endpoint(role)
-        ready = bool(endpoint["api_key"] and endpoint["model"])
-        out.append((role, llm.describe(role) if ready else "no endpoint yet"))
-    return out
-
-
-_PROMPT = (
-    "Word this as ONE invariant of a software project: a single sentence, present "
-    "tense, stating what holds everywhere -- not advice, not a rationale, no "
-    "hedging. It goes under '## Invariants (hold everywhere)' in ARCHITECTURE.md, "
-    "where every node is measured against it, so say only what the answer says.\n\n"
-    "QUESTION: {ask}\nANSWER: {answer}\n\nReturn the sentence and nothing else."
-)
-
-
-def propose(question: Question, answer: str, planner) -> str:
-    """P words an answer as an invariant line. The person sees it and keeps,
-    edits or drops it -- this proposes, it never decides. Returns the answer
-    unchanged when P is unavailable, because a floor must be layable offline."""
-    try:
-        return planner.one_line(_PROMPT.format(ask=question.ask, answer=answer.strip()))
-    except Exception:
-        return answer.strip()

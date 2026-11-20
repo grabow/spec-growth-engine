@@ -1,40 +1,20 @@
 """Persistent, non-secret cockpit settings (cockpit.json next to app.py).
 
-Holds: the planner model, how the coder CLI is invoked, the last working
-directory (so the cockpit reopens where you left off), and per-project graph
-view state. The API key is NOT stored here - it stays in .env. Values seed from
-the environment on first run.
+Holds: the last working directory (so the cockpit reopens where you left off)
+and per-project graph view state. Nothing secret, and nothing about models: the
+cockpit calls none.
 """
 from __future__ import annotations
 
 import copy
 import json
-import os
 from pathlib import Path
 
 CONFIG_PATH = Path(__file__).resolve().parent / "cockpit.json"
 
 
-def _int_env(name: str, default: int) -> int:
-    try:
-        return int(os.environ.get(name, default))
-    except (TypeError, ValueError):
-        return default
-
-# Which model plays which role is NOT a cockpit setting: every role has its own
-# endpoint in cockpit/.env (agent/llm.py), and only there -- a second place would
-# silently overrule the first.
 _DEFAULTS = {
     "last_root": "",
-    # let the planner's model re-rank capability search + confirm duplicates
-    # semantically; falls back to lexical automatically when the planner has no
-    # endpoint.
-    "semantic_match": os.environ.get("SGE_SEMANTIC_MATCH", "1") not in ("0", "false", ""),
-    # the draft gate D0..D2: 0 off, 1 advisory H'
-    # draft review, 2 auto-clear the draft gate. The cockpit caps it at D2
-    # (engine.autonomy.DRAFT_MAX); the delegation and a run are not set here.
-    # Degrades to nothing without an API key. The deterministic gate is unaffected.
-    "draft_gate": _int_env("SGE_DRAFT_GATE", 1),
     # graph window state per spec root: {root: {"collapsed": [...], "zoom": 1.0}}.
     # Purely cosmetic -- a missing or corrupt entry just falls back to the default.
     "graph_view": {},

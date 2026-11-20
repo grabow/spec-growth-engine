@@ -1,0 +1,10 @@
+#!/bin/sh
+# The cockpit, as a viewer on a project: the node tree and graph, every spec,
+# what waits for H. It calls no model and starts no run.
+HERE=$(cd "$(dirname "$0")" && pwd)
+ENGINE="${SGE_ENGINE:-$HERE/../cockpit}"
+[ -f "$ENGINE/app.py" ] || { echo "sge-show: no cockpit at $ENGINE (set SGE_ENGINE)" >&2; exit 2; }
+ROOT=$(cd "${1:-.}" && pwd) || exit 2
+cd "$ENGINE" || exit 2
+nohup uv run --quiet python app.py "$ROOT" >/dev/null 2>&1 &
+echo "the cockpit is opening on $ROOT (a window on this machine; Open > Reload shows what changed)"

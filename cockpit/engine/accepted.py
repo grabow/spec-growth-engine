@@ -10,8 +10,8 @@ Who accepts what:
 
   E    on a passing gate, every change at SOFT or below -- GOVERNANCE §3: SOFT is
        "auto-approved if all policy checks pass" (cli.py gate)
-  H'   at D2 in the cockpit, the SOFT drafts it cleared; under the delegation
-       (`cli.py decide`), a pending HARD change inside the scope H delegated -- recorded with the
+  H'   under the delegation (`cli.py decide`), a pending HARD change inside the
+       scope H delegated -- recorded with the
        spec it replaced, so H can confirm it (accept) or OVERRULE it afterwards
   H    anything, HARD included (cli.py accept, or Save in the cockpit)
 
@@ -270,8 +270,8 @@ def accept(nodes: dict[str, dict], root: str | Path, ids: list[str], *,
            by: str, actor: str = "H", notes: dict[str, dict] | None = None,
            rule: str | None = None) -> list[tuple[str, str]]:
     """Accept the CURRENT state of `ids` (node ids, or ARCHITECTURE.md), whatever
-    its gate. HARD is H's to accept; H' passes actor="H'" for what it cleared at
-    D2. `notes` add fields to each id's log entry (engine.assist records H's
+    its gate. HARD is H's to accept; H' passes actor="H'" for what it accepted
+    under the delegation. `notes` add fields to each id's log entry (engine.assist records H's
     agreement with a brief there). Returns [(id, gate)] -- the gate each change
     had when it was accepted."""
     if not tracked(root):

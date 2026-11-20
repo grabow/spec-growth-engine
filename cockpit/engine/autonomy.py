@@ -1,29 +1,25 @@
-"""The three autonomy switches as code: the draft gate, the delegation, and the rule.
+"""The delegation, as code: who decides a PENDING HARD change.
 
-AUTONOMY.md defines them; this module is where they become a DECISION. That
-decision used to live inside the Tk class (app.Cockpit._d2_draft), so nothing
-headless could reach it: a change-set check wired there protected the cockpit
-and nothing an agent does through the CLI.
+AUTONOMY.md defines the switches; this module is where the delegation becomes a
+DECISION -- in the engine, so that what an agent does through the CLI is bound
+by it, and not only what a person does in a window.
 
-The engine authors no intent and calls no model. The reviewer (H') and the
-planner (P) are INJECTED as plain callables -- the pattern capability.find uses
-for its reranker -- so given their answers the decision is deterministic, and
-testable without an API key.
+The engine authors no intent and calls no model. The reviewer (H') is INJECTED
+as a plain callable, so given its answer the decision is deterministic, and
+testable without a model.
 
-Three different things are delegated, and each has its own switch.
-
-  the draft gate (D0..D2)       who reviews and clears a drafted SPEC.md before
-                                it is saved -- the cockpit slider. It stops at
-                                D2: a draft is not on disk, so it cannot be
-                                migrated, so the delegation's precondition can
-                                never hold for it.
   the delegation (on | off)     PENDING HARD changes: whether H' may accept the
                                 ones in its scope (delegable_scope +
-                                delegated_decide). Not a degree above D2 but a
-                                yes/no, <root>/.sge/autonomy.json, set only by H
+                                delegated_decide). A yes/no,
+                                <root>/.sge/autonomy.json, set only by H
                                 (`cli.py delegate`), default off.
-  the run (off | on |           not here: the operating mode of an orchestrated
-   unsupervised)                run (engine/iteration.py, engine/unsupervised.py).
+  the run (off | on |           not here: the operating mode of a run
+   unsupervised)                (engine/iteration.py, engine/unsupervised.py).
+
+(There was a third switch, the draft gate D0..D2: who clears a spec drafted in
+the cockpit before it is saved. Specs are drafted by P in the agent harness now,
+and what P writes is measured like any other change -- SOFT is cleared by the
+gate, HARD waits for H -- so there is nothing left for that switch to decide.)
 
 The delegation is not a measured grant: nothing here counts how often H' was
 right. Its safety is structural -- the zones stay H's, E must find the change
@@ -35,105 +31,15 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Callable
 
 from . import accepted, changeset, lifecycle
 
-# The draft gate D0..D2, keyed by the slider's value (config: draft_gate).
-NAMES = {0: "Assist (off)", 1: "LLM review", 2: "LLM auto-SOFT"}
-DRAFT_MAX = 2        # the cockpit slider: a draft cannot be migrated, see above
 _DELEGATION_FILE = Path(".sge") / "autonomy.json"
 
-# D2 auto-accept tuning.
+# H' decides in H's place only when it is at least this sure (the delegation,
+# and an unsupervised run's answers); below it the decision stays H's.
 AUTO_ACCEPT_CONF = 0.6
-AUTO_MAX_ROUNDS = 2
 
-
-def decide(change: dict | None, review: dict, *, rounds: int) -> tuple[str, str]:
-    """One D2 step: ('accept' | 'revise' | 'escalate', reason).
-
-    `change` is the draft's change set (engine.changeset), None if the draft does
-    not parse. The order is the order of authority: what E decides (the gate the
-    change falls under) comes before H's declared protected zones, and both before
-    H's deputy.
-
-    The protected-zone check reads `change['protected']`, which engine.changeset
-    derives from the spec's `protected: true` marking (AUTONOMY.md 5b) -- a
-    DECLARED zone, not a keyword guess. The keyword scan this replaced lived
-    here; it is gone, so an undeclared zone is no longer guessed: declaring it is
-    H's act (engine/changeset.py surfaces the unmarked case).
-    """
-    if change is None:
-        return "escalate", "the draft does not parse -> human review"
-    if change["gate"] == "HARD":
-        return "escalate", "HARD gate -> human decision (D2 clears SOFT only)"
-    if change.get("protected"):
-        return "escalate", "declared protected zone (AUTONOMY 5b) -> human review"
-    verdict = review.get("verdict")
-    conf = review.get("confidence") or 0.0
-    blockers = [f for f in review.get("findings", []) if f.get("severity") == "blocker"]
-    if verdict == "approve" and not blockers and conf >= AUTO_ACCEPT_CONF:
-        return "accept", f"H' approved (confidence {conf:.2f})"
-    if verdict == "revise" and rounds < AUTO_MAX_ROUNDS:
-        return "revise", f"H' asks for a revision (round {rounds + 1} of {AUTO_MAX_ROUNDS})"
-    return "escalate", f"verdict '{verdict}', confidence {conf:.2f} -> human review"
-
-
-def clear_draft(
-    spec: str,
-    review: dict,
-    *,
-    assess: Callable[[str], tuple[dict, dict] | None],
-    revise: Callable[[str, str], str],
-    rereview: Callable[[str], dict | None],
-    on_revision: Callable[[str], None] | None = None,
-) -> dict:
-    """D2: may H' clear this draft's gate? Runs the bounded revise loop.
-
-    assess(spec)            -> (change, reach) | None     E: engine.changeset
-    revise(spec, findings)  -> revised spec               P: raises RuntimeError
-                                                             when unavailable
-    rereview(spec)          -> review | None              H': raises RuntimeError
-                                                             when unavailable
-
-    Returns {action: 'accept' | 'escalate', reason, spec, review, rounds,
-    change, reach}. The change set is recomputed every round: a revision can turn
-    a SOFT draft into a HARD one. Nothing is written here -- the caller saves on
-    'accept', and the deterministic gate still runs on what it saved.
-
-    The declared protected zone is read off the change set, so it needs no intent
-    text here: a node is protected by what its SPEC.md says, not by keywords.
-    """
-    rounds = 0
-    while True:
-        assessed = assess(spec)
-        change, reach = assessed if assessed else (None, None)
-        action, reason = decide(change, review, rounds=rounds)
-        if action == "revise":
-            instruction = ("Apply these review findings; change only what they require:\n"
-                           + "\n".join("- " + f["message"] for f in review.get("findings", [])))
-            try:
-                spec = revise(spec, instruction)
-            except RuntimeError as exc:
-                action, reason = "escalate", f"revise unavailable: {exc}"
-            else:
-                if on_revision:
-                    on_revision(spec)
-                try:
-                    nxt = rereview(spec)
-                except RuntimeError as exc:
-                    action, reason = "escalate", f"re-review unavailable: {exc}"
-                else:
-                    if nxt:
-                        review, rounds = nxt, rounds + 1
-                        continue
-                    action, reason = ("escalate",
-                                      "re-review unavailable: H' gave no usable answer")
-        return {"action": action, "reason": reason, "spec": spec, "review": review,
-                "rounds": rounds, "change": change, "reach": reach}
-
-
-# ---- the delegation: H' accepts a pending HARD change, within its scope ------
 
 def delegated(root: str | Path) -> bool:
     """Has H delegated pending HARD changes in this project? No, unless H said

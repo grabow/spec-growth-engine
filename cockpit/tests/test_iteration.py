@@ -1,16 +1,14 @@
-"""The rounds of an orchestrated run (AUTONOMY.md: the run): I's claim, E's rule, the
-facts H' checks the goal by, and the driver that resumes the same session.
-codex, the floor and H' are stubs here -- the suite never starts an agent or
-reaches a model. graph_root: app > api > api.hello (depends_on util), util."""
-import io
+"""The rounds of a run (AUTONOMY.md: the run): I's claim, E's rule, the facts H'
+checks the goal by, and the round check the intent author's harness calls
+(rounds.py). The floor and H' are stubs here -- the suite never starts an agent
+or reaches a model. graph_root: app > api > api.hello (depends_on util), util."""
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
 
-import orchestrate
-from agent import codex_cli, reviewer
+import rounds
+from agent import reviewer
 from engine import accepted, iteration, parser
 from tests.test_assist import _client_answering, _Resp
 
@@ -135,16 +133,20 @@ def test_the_facts_hold_the_specs_the_tests_and_the_floor(graph_root):
     assert "HARD CHANGE PENDING on svc.cli" in text           # a warning, as a fact
     assert "--- api.hello" in text and "greet()" in text      # every node's frontmatter
     assert "_path" not in text                                 # not the parser's own keys
-    assert "def test_greets" in text                           # the test's source
+    assert "  test_greets" in text and "def test_greets" not in text   # an index
     assert "test_vendored" not in text                         # not what the engine excludes
 
 
-def test_over_the_budget_a_test_file_shows_its_names(graph_root, monkeypatch):
-    monkeypatch.setattr(iteration, "TEST_SOURCE_BUDGET", 10)
-    _tests_in(graph_root, body="def test_one():\n    '''long'''\n\ndef test_two():\n    pass\n")
+def test_the_tests_are_an_index_of_names_and_what_their_docstrings_say(graph_root):
+    """Source was shown once, up to 60 000 characters: a 105 KB brief, and a
+    reviewer that ran out of room before its verdict."""
+    _tests_in(graph_root, body='def test_one():\n    """A first line.\n\n    More."""\n'
+                               '    assert 1 == 1\n\nasync def test_two():\n    pass\n')
+    _tests_in(graph_root, name="paddle.test.ts", body="it('moves with the mouse', () => {})\n")
     text = iteration.facts(parser.load_nodes(graph_root), graph_root, _GREEN, [graph_root])
-    assert "names only" in text and "  test_one\n  test_two" in text
-    assert "'''long'''" not in text
+    assert "  test_one -- A first line.\n  test_two" in text
+    assert "  moves with the mouse" in text
+    assert "assert 1 == 1" not in text and "More." not in text
 
 
 def test_the_facts_name_the_pending_hard_changes(graph_root):
@@ -181,235 +183,104 @@ def test_an_unreachable_reviewer_is_a_fact_not_a_crash(graph_root, monkeypatch):
     def refuse(*_a, **_k):
         raise RuntimeError("no API key for the reviewer")
     monkeypatch.setattr(reviewer, "check_goal", refuse)
-    assert orchestrate.goal(str(graph_root), "t", _GREEN) == {
+    assert rounds.goal(str(graph_root), "t", _GREEN) == {
         "unavailable": "no API key for the reviewer"}
-
-
-def test_a_goal_check_is_logged_with_its_model(graph_root, monkeypatch):
-    monkeypatch.setattr(reviewer, "check_goal", lambda task, facts, previous=():
-                        {"gaps": ["a -- b"], "summary": "", "model": "glm"})
-    orchestrate.goal(str(graph_root), "t", _GREEN)
-    assert _log(graph_root)[-1] == {**_log(graph_root)[-1], "actor": "H'", "by": "glm",
-                                    "action": "goal-checked", "gaps": 1}
 
 
 # ---- the floor --------------------------------------------------------------------
 
 def test_the_floor_is_computed_without_writing_into_the_stream(graph_root, capsys):
-    fl = orchestrate.floor(str(graph_root))
+    fl = rounds.floor(str(graph_root))
     assert fl["green"] and "spec-growth-engine gate: PASS" in fl["gate"]["text"]
     assert capsys.readouterr().out == ""       # stdout is the run's event stream
 
 
-# ---- the session and the resume ----------------------------------------------------
-
-def test_resume_continues_the_same_session(monkeypatch):
-    monkeypatch.setenv("SGE_INTENT_BASE_URL", "https://api.example/v1")
-    monkeypatch.setenv("SGE_INTENT_API_KEY", "k")
-    monkeypatch.setenv("SGE_INTENT_MODEL", "m")
-    monkeypatch.setenv("SGE_INTENT_HARNESS", "codex-cli")
-    argv, _env = codex_cli.command("intent", json_events=True, resume="t-1")
-    assert argv[:3] == ["codex", "exec", "resume"]
-    assert argv[-2:] == ["--json", "t-1"]                      # the prompt follows the id
-    assert "--dangerously-bypass-approvals-and-sandbox" in argv and "-m" in argv
-
-
-class _Popen:
-    def __init__(self, lines, code=0):
-        self.stdout, self._code = iter(lines), code
-
-    def wait(self):
-        return self._code
-
-
-def _events(*events):
-    return [json.dumps(e) + "\n" for e in events]
-
-
-def test_a_session_is_passed_through_and_read(monkeypatch):
-    seen = {}
-    lines = _events(
-        {"type": "thread.started", "thread_id": "t-1"},
-        {"type": "error", "message": "Reconnecting... 1/5"},       # survived: not fatal
-        {"type": "item.completed", "item": {"type": "command_execution", "exit_code": 0}},
-        {"type": "item.completed", "item": {"type": "agent_message", "text": "all\nDONE"}},
-        {"type": "turn.completed", "usage": {}})
-    monkeypatch.setattr(orchestrate.subprocess, "Popen",
-                        lambda argv, **kw: seen.update(argv=argv, **kw) or _Popen(lines))
-    out = io.StringIO()
-    info = orchestrate.session(["codex", "exec"], "go", {"A": "1"}, out, cwd="/proj")
-    assert info == {"thread": "t-1", "message": "all\nDONE", "worked": 1, "failed": None}
-    assert out.getvalue() == "".join(lines)
-    assert seen["stdin"] is subprocess.DEVNULL and seen["argv"] == ["codex", "exec", "go"]
-    assert seen["cwd"] == "/proj"     # the project, not wherever the run was started
-
-
-def test_a_session_that_dies_says_why(monkeypatch):
-    lines = _events({"type": "thread.started", "thread_id": "t-1"},
-                    {"type": "error", "message": "stream disconnected"})
-    monkeypatch.setattr(orchestrate.subprocess, "Popen", lambda argv, **kw: _Popen(lines, 1))
-    info = orchestrate.session(["codex"], "go", {}, io.StringIO(), cwd=".")
-    assert info["failed"] == "codex exited with 1: stream disconnected"
-
-
 # ---- the rounds -------------------------------------------------------------------
 
-def _info(message="DONE", worked=3, failed=None, thread="t-1"):
-    return {"thread": thread, "message": message, "worked": worked, "failed": failed}
-
-
-class _Run:
-    """Scripted sessions, floors and goals; records what the driver did."""
-    def __init__(self, root, sessions, floors=(), goals=()):
-        self.root, self.started, self.floors_checked, self.goals_checked = root, [], 0, 0
+class _Rounds:
+    """Scripted floors and goals. Drives rounds.round_check round after round, the
+    way the intent author's harness does: work, then ask how the round ended."""
+    def __init__(self, root, floors=(), goals=()):
+        self.root, self.floors_checked, self.goals_checked = root, 0, 0
         self.previous: list[list[str]] = []
-        self.cwds: list[str] = []
-        self._sessions, self._floors, self._goals = iter(sessions), iter(floors), iter(goals)
-        self.out = io.StringIO()
-
-    def start(self, argv, text, env, out, *, cwd):
-        self.cwds.append(cwd)
-        self.started.append((argv, text))
-        return next(self._sessions)
+        self.results: list[dict] = []
+        self._floors, self._goals = iter(floors), iter(goals)
 
     def floor(self, root):
         self.floors_checked += 1
         return next(self._floors)
 
-    def goal(self, root, task, fl, previous=()):
+    def goal(self, root, task, fl, previous=(), key=None):
         self.goals_checked += 1
         self.previous.append(list(previous))
         return next(self._goals)
 
-    @staticmethod
-    def command(role, *, json_events=False, resume=None):
-        return ["codex", "exec", *(["resume"] if resume else []), "--json",
-                *([resume] if resume else [])], {}
+    def round(self, n, of=5, **kw):
+        (self.root / "work.txt").write_text(f"round {n}")    # the author worked
+        result = rounds.round_check(str(self.root), "the task", n, of,
+                                    check_floor=self.floor, check_goal=self.goal, **kw)
+        self.results.append(result)
+        return result
 
-    def __call__(self, max_rounds=5):
-        return orchestrate.run(str(self.root), "the task", "first prompt", max_rounds,
-                               out=self.out, start=self.start, check_floor=self.floor,
-                               check_goal=self.goal, command=self.command)
+    def __call__(self, max_rounds=5, blocked=None):
+        n = 1
+        while True:
+            step = self.round(n, max_rounds, blocked=blocked)["step"]
+            if step["next"] == "stop":
+                return step["outcome"]
+            n += 1
 
-    def events(self, kind):
-        return [e for e in map(json.loads, self.out.getvalue().splitlines())
-                if e["type"] == kind]
 
-
-def test_gaps_send_i_back_into_the_same_session_until_the_goal_is_met(graph_root):
-    run = _Run(graph_root, [_info(), _info()], [_GREEN, _GREEN], [_GAPS, {"gaps": []}])
+def test_gaps_send_i_back_to_work_until_the_goal_is_met(graph_root):
+    run = _Rounds(graph_root, [_GREEN, _GREEN], [_GAPS, {"gaps": []}])
     assert run() == "done"
-    assert run.cwds == [str(graph_root)] * 2       # every round works in the project
-    (first_argv, first_text), (argv, text) = run.started
-    assert first_text == "first prompt" and "resume" not in first_argv
-    assert argv[2] == "resume" and argv[-1] == "t-1"
-    assert "ROUND 2 of at most 5" in text and "no test for a--b" in text
-    rounds = run.events("sge.round")
-    assert [(r["round"], r["next"], r["gaps"]) for r in rounds] == [
-        (1, "resume", _GAPS["gaps"]), (2, "stop", [])]
-    assert run.events("sge.run") == [{"type": "sge.run", "outcome": "done", "rounds": 2,
-                                      "why": "the floor is green, H' found no gap, and "
-                                             "nothing waits for H",
-                                      "thread": "t-1"}]
+    first, second = run.results
+    assert first["step"]["next"] == "resume"
+    assert "ROUND 2 of at most 5" in first["resume"] and "no test for a--b" in first["resume"]
+    assert "gap       " + _GAPS["gaps"][0] in first["text"]
+    assert second["step"]["why"] == ("the floor is green, H' found no gap, and nothing "
+                                     "waits for H")
+    assert second["resume"] == ""
     logged = [e for e in _log(graph_root) if e["action"] == "round"]
     assert [(e["actor"], e["round"], e["next"]) for e in logged] == [
         ("E", 1, "resume"), ("E", 2, "stop")]
 
 
+def test_a_goal_check_is_logged_with_who_made_it(graph_root):
+    run = _Rounds(graph_root, [_GREEN], [{"gaps": ["a -- b"], "model": "a reviewer"}])
+    run.round(1)
+    [checked] = [e for e in _log(graph_root) if e["action"] == "goal-checked"]
+    assert (checked["actor"], checked["by"], checked["gaps"]) == ("H'", "a reviewer", 1)
+
+
 def test_blocked_over_a_red_floor_stops_without_asking_the_reviewer(graph_root):
     """E measures the floor even here (it is cheap and deterministic); on a red
     floor there is no goal to check, so H' is not asked."""
-    run = _Run(graph_root, [_info("I need a decision.\nBLOCKED: ARCHITECTURE.md is H's")],
-               [_RED])
-    assert run() == "blocked"
+    run = _Rounds(graph_root, [_RED])
+    assert run(blocked="ARCHITECTURE.md is H's") == "blocked"
     assert run.floors_checked == 1 and run.goals_checked == 0
-    assert run.events("sge.run")[0]["why"] == "ARCHITECTURE.md is H's"
+    assert run.results[0]["step"]["why"] == "ARCHITECTURE.md is H's"
 
 
 def test_a_red_floor_is_sent_back_without_asking_h_prime(graph_root):
-    run = _Run(graph_root, [_info(), _info()], [_RED, _GREEN], [{"gaps": []}])
+    run = _Rounds(graph_root, [_RED, _GREEN], [{"gaps": []}])
     assert run() == "done"
     assert run.goals_checked == 1                     # only for the green floor
-    assert "orphan code: svc/x.py" in run.started[1][1]
-    assert run.events("sge.round")[0]["floor"] == "red"
+    assert "orphan code: svc/x.py" in run.results[0]["resume"]
+    assert "floor=RED" in run.results[0]["text"]
+    assert "failing   " in run.results[0]["text"]
 
 
 def test_the_round_limit_ends_a_run_that_never_meets_the_goal(graph_root):
-    run = _Run(graph_root, [_info(), _info()], [_GREEN, _GREEN], [_GAPS, _GAPS])
+    run = _Rounds(graph_root, [_GREEN, _GREEN], [_GAPS, _GAPS])
     assert run(max_rounds=2) == "limit"
-    assert len(run.started) == 2
-    assert run.events("sge.round")[-1]["gaps"] == _GAPS["gaps"]   # H reads what is open
-
-
-def test_a_resumed_round_without_work_ends_as_stalled(graph_root):
-    run = _Run(graph_root, [_info(), _info("That test exists already.\nDONE", worked=0)],
-               [_GREEN], [_GAPS])
-    assert run() == "stalled"
-    assert run.floors_checked == 1
-
-
-def test_a_failed_session_ends_the_run(graph_root):
-    run = _Run(graph_root, [_info(failed="codex exited with 1", thread=None)])
-    assert run() == "error"
+    assert len(run.results) == 2
+    assert _GAPS["gaps"][0] in run.results[-1]["text"]   # H reads what is open
 
 
 def test_one_round_is_a_run_without_rounds(graph_root):
-    run = _Run(graph_root, [_info()], [_GREEN], [_GAPS])
-    assert run(max_rounds=1) == "limit" and len(run.started) == 1
-
-
-# ---- the command --------------------------------------------------------------------
-
-def test_the_exit_code_says_whether_the_run_ended_done(tmp_path, monkeypatch):
-    task = tmp_path / "GOAL.md"
-    task.write_text("# Task", encoding="utf-8")
-    monkeypatch.setattr(orchestrate, "_load_env", lambda: None)
-    seen = {}
-    monkeypatch.setattr(orchestrate, "after", lambda root: ["test      PASS"])
-    monkeypatch.setattr(orchestrate, "run",
-                        lambda root, t, prompt, rounds, out, unsupervised, progress:
-                        seen.update(task=t, prompt=prompt, rounds=rounds,
-                                    unsupervised=unsupervised) or "done")
-    assert orchestrate.main([str(tmp_path), "go", "--task", str(task), "--max-rounds", "3"]) == 0
-    assert seen == {"task": "# Task", "prompt": "go", "rounds": 3, "unsupervised": False}
-    runs = tmp_path / ".sge" / "runs"
-    assert sorted(p.name for p in runs.iterdir()) == ["01.jsonl", "01.log", "01.roles"]
-    assert "after     test      PASS" in (runs / "01.log").read_text(encoding="utf-8")
-    monkeypatch.setattr(orchestrate, "run", lambda *a, **k: "limit")
-    assert orchestrate.main([str(tmp_path), "go", "--task", str(task)]) == 1
-
-    def unavailable(*_a, **_k):
-        raise RuntimeError("no model for the intent")
-    monkeypatch.setattr(orchestrate, "run", unavailable)
-    assert orchestrate.main([str(tmp_path), "go", "--task", str(task)]) == 2
-    log = (runs / "03.log").read_text(encoding="utf-8")
-    assert ("RUN       ERROR after 0 round(s): the run stopped before its first round: "
-            "RuntimeError: no model for the intent") in log
-    assert "Traceback" not in log               # a role that cannot start: its message says it
-
-
-def test_a_crash_ends_the_run_with_its_reason_in_the_record(tmp_path, monkeypatch):
-    """The run that mixed an old llm.py with a new reviewer.py crashed after I's
-    work with a TypeError on stderr -- its NN.log just stopped, and the cockpit
-    said "error" and nothing else. A crash is an end like any other: `sge.run`,
-    outcome error, the reason and where, and the traceback in the record."""
-    task = tmp_path / "GOAL.md"
-    task.write_text("# Task", encoding="utf-8")
-    monkeypatch.setattr(orchestrate, "_load_env", lambda: None)
-
-    def crashes(root, t, prompt, rounds, out, unsupervised, progress):
-        progress["round"] = 2
-        return {}["the goal check"]
-    monkeypatch.setattr(orchestrate, "run", crashes)
-    assert orchestrate.main([str(tmp_path), "go", "--task", str(task)]) == 1
-    runs = tmp_path / ".sge" / "runs"
-    log = (runs / "01.log").read_text(encoding="utf-8")
-    assert ("RUN       ERROR after 1 round(s): the run crashed in round 2: "
-            "KeyError: 'the goal check' (test_iteration.py:") in log
-    assert "          Traceback (most recent call last):" in log
-    last = json.loads((runs / "01.jsonl").read_text(encoding="utf-8").splitlines()[-1])
-    assert last["type"] == "sge.run" and last["outcome"] == "error"
-    assert "KeyError" in last["traceback"]
+    run = _Rounds(graph_root, [_GREEN], [_GAPS])
+    assert run(max_rounds=1) == "limit" and len(run.results) == 1
 
 
 # ---- a question the work rests on ------------------------------------------------
@@ -440,7 +311,7 @@ def test_the_floor_reads_the_questions_the_graph_raises(graph_root):
         "code:", "decision_requests:\n- target: ARCHITECTURE.md\n"
                  "  proposal: log output goes to stderr\n  reason: nothing says where\ncode:"),
         encoding="utf-8")
-    fl = orchestrate.floor(str(graph_root))
+    fl = rounds.floor(str(graph_root))
     assert fl["requests"] == ["util -> ARCHITECTURE.md: log output goes to stderr"]
 
 
@@ -514,60 +385,33 @@ def test_the_guide_judges_what_is_said_not_where_it_stands():
     assert "converges by exhaustion, not by agreement" in guide
 
 
-def test_the_driver_carries_last_round_s_gaps_into_the_next_check(graph_root):
-    run = _Run(graph_root, [_info(), _info()], [_GREEN, _GREEN],
-               [_GAPS, {"gaps": [], "closed": _GAPS["gaps"]}])
+def test_the_round_carries_last_round_s_gaps_into_the_next_check(graph_root):
+    run = _Rounds(graph_root, [_GREEN, _GREEN],
+                  [_GAPS, {"gaps": [], "closed": _GAPS["gaps"]}])
     assert run() == "done"
     assert run.previous == [[], _GAPS["gaps"]]          # round 1 has none, round 2 has them
-    assert run.events("sge.round")[1]["closed"] == _GAPS["gaps"]
+    assert "closed    " + _GAPS["gaps"][0] in run.results[1]["text"]
 
 
-def test_an_unavailable_reviewer_does_not_erase_what_was_named(graph_root):
+def test_an_unusable_answer_does_not_erase_what_was_named(graph_root):
     """Its silence is not agreement: the next check still gets the open gaps."""
-    run = _Run(graph_root, [_info(), _info(claim := "x"), _info()],
-               [_GREEN, _GREEN, _GREEN],
-               [_GAPS, {"unavailable": "no key"}, {"gaps": [], "closed": []}])
-    assert run() == "done"
+    run = _Rounds(graph_root, [_GREEN, _GREEN, _GREEN],
+                  [_GAPS, {"unavailable": "H' gave no usable answer"},
+                   {"gaps": [], "closed": []}])
+    assert run.round(1)["step"]["next"] == "resume"
+    assert run.round(2)["step"]["outcome"] == "unchecked"
+    run.round(3)
     assert run.previous == [[], _GAPS["gaps"], _GAPS["gaps"]]
 
-
-# ---- the digest: the one file in the chain that had no test --------------------
-
-def test_the_record_renders_a_round_and_the_end(tmp_path):
-    """The run's log in the project is written by one writer (orchestrate.Record)
-    through runlog -- the lines the cockpit's window shows. The stream is kept
-    as it came, next to it."""
-    events = [
-        {"type": "thread.started", "thread_id": "t-1"},
-        {"type": "sge.round", "round": 2, "claim": "DONE", "floor": "green",
-         "gaps": ["a -- b"], "closed": ["c -- d"], "requests": ["n -> ARCHITECTURE.md: p"],
-         "next": "resume", "why": "1 gap"},
-        {"type": "sge.run", "outcome": "asking", "rounds": 2, "why": "1 request"}]
-    stem = orchestrate.next_run(tmp_path)
-    shown = io.StringIO()
-    record = orchestrate.Record(stem, shown, readable=True)
-    record.write("\n".join(json.dumps(e) for e in events) + "\nnot an event\n")
-    record.close()
-    log = stem.with_suffix(".log").read_text(encoding="utf-8")
-    assert "START     thread t-1" in log
-    assert "ROUND 2" in log and "gaps=1" in log and "closed=1" in log
-    assert "missing   a -- b" in log and "asks H    n -> ARCHITECTURE.md: p" in log
-    assert "RUN       ASKING after 2 round(s)" in log and "not an event" in log
-    assert shown.getvalue() == log                       # --readable prints the same lines
-    raw = stem.with_suffix(".jsonl").read_text(encoding="utf-8").splitlines()
-    assert [json.loads(line)["type"] for line in raw[:3]] == [e["type"] for e in events]
-    assert orchestrate.next_run(tmp_path).name == "02"
 
 def test_a_blocked_run_still_has_its_floor_measured(graph_root):
     """Run 12 stopped for H with 561 tests green and a passing gate, and the
     round record said nothing about it: BLOCKED skipped the floor. It still
     stops -- E measures first, and H' checks the goal on the green floor."""
-    run = _Run(graph_root, [_info("I need an answer.\nBLOCKED: the store rule is H's")],
-               [_GREEN], [_GAPS])
-    assert run() == "blocked"
+    run = _Rounds(graph_root, [_GREEN], [_GAPS])
+    assert run(blocked="the store rule is H's") == "blocked"
     assert run.floors_checked == 1 and run.goals_checked == 1
-    round_event = run.events("sge.round")[0]
-    assert round_event["floor"] == "green" and round_event["outcome"] == "blocked"
+    assert "claim=BLOCKED  floor=green" in run.results[0]["text"]
 
 
 # ---- waiting for H is not being blocked, and not a gap (runs 11 and 12) ---------
@@ -607,12 +451,16 @@ def test_what_waits_for_h_is_not_sent_back_as_a_gap():
 
 
 def test_run_12_ends_asking_with_its_floor_on_record(graph_root):
-    run = _Run(graph_root, [_info("Six items await H.\nBLOCKED: 5 requests, 1 waiver")],
-               [{**_GREEN, "requests": _ASKS}], [{"gaps": [], "waiting": []}])
-    assert run() == "asking"
-    event = run.events("sge.round")[0]
-    assert event["claim"] == "BLOCKED" and event["floor"] == "green"
-    assert event["requests"] == _ASKS
+    spec = graph_root / "util" / "SPEC.md"
+    spec.write_text(spec.read_text(encoding="utf-8").replace(
+        "code:", "decision_requests:\n- target: ARCHITECTURE.md\n"
+                 "  proposal: log output goes to stderr\n  reason: nothing says where\ncode:"),
+        encoding="utf-8")
+    run = _Rounds(graph_root, [_GREEN], [{"gaps": [], "waiting": []}])
+    assert run(blocked="5 requests, 1 waiver") == "asking"
+    text = run.results[0]["text"]
+    assert "claim=BLOCKED  floor=green" in text
+    assert "asks H    util -> ARCHITECTURE.md: log output goes to stderr" in text
 
 
 def test_the_goal_check_names_what_waits_apart_from_the_gaps(monkeypatch):
@@ -625,13 +473,6 @@ def test_the_goal_check_names_what_waits_apart_from_the_gaps(monkeypatch):
     assert "move it to `waiting`" in guide
 
 
-def test_the_digest_shows_what_waits():
-    from runlog import lines
-    shown = lines({"type": "sge.round", "round": 1, "gaps": [], "waiting": ["w -- x"],
-                   "next": "stop", "outcome": "asking", "why": "1 item"})
-    assert "waits H   w -- x" in shown
-
-
 def test_the_manual_does_not_send_a_waiting_run_into_blocked():
     manual = " ".join((REPO / "spec-growth-engine" / "ORCHESTRATOR.template.md")
                       .read_text(encoding="utf-8").split())
@@ -639,66 +480,21 @@ def test_the_manual_does_not_send_a_waiting_run_into_blocked():
     assert "Waiting for H is not being blocked" in manual
 
 
-# ---- what C is doing, while I waits on it ----------------------------------------
-#
-# A run whose coder worked for minutes showed nothing in that time: C writes to
-# its own log, and I's stream is silent until C is done. It looked stalled.
-
-def test_the_watch_reports_the_last_new_line_of_a_coder_log(tmp_path):
-    import os
-    logs = tmp_path / ".sge" / "code"
-    logs.mkdir(parents=True)
-    old = logs / "util-20260101T000000.log"
-    old.write_text("from an earlier session\n", encoding="utf-8")
-    os.utime(old, (1, 1))                                  # before the watch began
-    out = io.StringIO()
-    watch = orchestrate.CoderWatch(tmp_path, out)
-    log = logs / "core.rules-20260929T125909.log"
-    log.write_text("reading the spec\nwriting match.py\n\n", encoding="utf-8")
-    watch.poll()
-    watch.poll()                                           # nothing new: nothing said
-    with open(log, "a", encoding="utf-8") as f:
-        f.write("running the tests\n")
-    watch.poll()
-    events = [json.loads(line) for line in out.getvalue().splitlines()]
-    assert [(e["type"], e["node"], e["line"]) for e in events] == [
-        ("sge.coder", "core.rules", "writing match.py"),
-        ("sge.coder", "core.rules", "running the tests")]
-    assert events[0]["log"] == ".sge/code/core.rules-20260929T125909.log"
-
-
-def test_the_run_passes_on_what_c_did_during_a_session(graph_root):
-    """The watch runs while the session does -- and looks once more when it ends,
-    so C's last line is not lost."""
-    def session_that_codes(argv, text, env, out, *, cwd):
-        log = graph_root / ".sge" / "code" / "util-20260929T130000.log"
-        log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text("wrote util/log.py\n", encoding="utf-8")
-        return _info()
-    run = _Run(graph_root, [], [_GREEN], [{"gaps": []}])
-    run.start = session_that_codes
-    assert run() == "done"
-    [coder] = run.events("sge.coder")
-    assert (coder["node"], coder["line"]) == ("util", "wrote util/log.py")
-
-
-def test_the_digest_shows_what_c_is_doing():
-    from runlog import lines
-    shown = lines({"type": "sge.coder", "node": "core.rules", "line": "writing match.py"})
-    assert shown == ["C core.rules   writing match.py"]
-
-
 # ---- the goal check: a run's last word, without the run --------------------------
 
 def _check(root, floor_result, goal_result=None, steps=None):
     asked = []
 
-    def goal(r, task, fl, previous=()):
+    def goal(r, task, fl, previous=(), key=None):
         asked.append(task)
         return goal_result
-    result = orchestrate.check(str(root), "# Task", check_floor=lambda r: floor_result,
-                               check_goal=goal,
-                               progress=steps.append if steps is not None else None)
+    # a floor is measured once per state of the project (rounds.measure): a
+    # second check with another floor is a check of another state
+    stamp = root / "work.txt"
+    stamp.write_text(stamp.read_text() + "." if stamp.exists() else ".")
+    result = rounds.check(str(root), "# Task", check_floor=lambda r: floor_result,
+                          check_goal=goal,
+                          progress=steps.append if steps is not None else None)
     return result, asked
 
 
@@ -707,18 +503,18 @@ def test_the_check_says_each_step_as_it_starts(graph_root):
     red floor H' is not asked, and the second step is not announced."""
     steps = []
     _check(graph_root, _RED, steps=steps)
-    assert steps == [orchestrate.CHECK_STEPS[0]]
+    assert steps == [rounds.CHECK_STEPS[0]]
     steps.clear()
     _check(graph_root, _GREEN, {"gaps": [], "waiting": [], "closed": [], "model": "m"},
            steps=steps)
-    assert steps == list(orchestrate.CHECK_STEPS)
+    assert steps == list(rounds.CHECK_STEPS)
 
 
 def test_the_check_on_a_red_floor_does_not_ask_h_prime(graph_root):
     result, asked = _check(graph_root, _RED)
     assert result["verdict"] == "red" and not asked
     assert "orphan code: svc/x.py" in result["failures"]
-    assert orchestrate.check_text(result).startswith("CHECK     RED -- ")
+    assert rounds.check_text(result).startswith("CHECK     RED -- ")
 
 
 @pytest.mark.parametrize("goal,verdict", [
@@ -731,7 +527,7 @@ def test_the_check_on_a_red_floor_does_not_ask_h_prime(graph_root):
 def test_the_check_on_a_green_floor_is_h_primes_verdict(graph_root, goal, verdict):
     result, asked = _check(graph_root, _GREEN, goal)
     assert asked == ["# Task"] and result["verdict"] == verdict
-    text = orchestrate.check_text(result)
+    text = rounds.check_text(result)
     assert text.startswith(f"CHECK     {verdict.upper()} -- ")
     for gap in goal.get("gaps") or []:
         assert f"gap       {gap}" in text
@@ -752,16 +548,15 @@ def test_done_means_nothing_waits_not_even_a_pending_hard_change(graph_root):
 
 def test_cli_check_says_done_with_0_and_needs_a_goal(tmp_path, monkeypatch, capsys):
     import cli
-    monkeypatch.setattr(cli, "_load_env", lambda: None)
     assert cli.main(["check", str(tmp_path)]) == 2                  # no GOAL.md
     (tmp_path / "GOAL.md").write_text("# Task", encoding="utf-8")
     verdicts = iter(["done", "gaps"])
     def check(root, task, progress=None):
-        for step in orchestrate.CHECK_STEPS:
+        for step in rounds.CHECK_STEPS:
             progress(step)
         return {"verdict": next(verdicts), "why": "w", "failures": [], "gaps": [],
                 "waiting": [], "closed": [], "summary": "", "requests": [], "model": ""}
-    monkeypatch.setattr(orchestrate, "check", check)
+    monkeypatch.setattr(rounds, "check", check)
     assert cli.main(["check", str(tmp_path)]) == 0
     assert cli.main(["check", str(tmp_path)]) == 1
     said = capsys.readouterr()
@@ -786,7 +581,7 @@ def test_a_gap_says_where_it_sits_and_the_line_it_starts_on(graph_root):
     found, missing = result["where"]
     spec = (graph_root / "api" / "hello" / "SPEC.md").read_text(encoding="utf-8")
     assert "greet prints hallo" in spec.splitlines()[found["line"] - 1]
-    text = orchestrate.check_text(result)
+    text = rounds.check_text(result)
     assert (f'gap       greet -- says hallo, the task wants hello\n'
             f'  in      api.hello  line {found["line"]}  "greet prints hallo"') in text
     assert '  in      util  (not found verbatim)  "words that are not there"' in text

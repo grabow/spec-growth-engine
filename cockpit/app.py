@@ -8,13 +8,9 @@ Run:  uv run python app.py [SPEC_ROOT]   (default: ./example)
 from __future__ import annotations
 
 import getpass
-import json
 import os
-import re
-import subprocess
 import sys
 import threading
-import time
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -48,18 +44,11 @@ import tkinter as tk  # noqa: E402  (must follow _locate_bundled_tcl)
 from tkinter import filedialog, messagebox, ttk  # noqa: E402
 from tkinter.scrolledtext import ScrolledText  # noqa: E402
 
-from dotenv import load_dotenv
-
-load_dotenv()  # read cockpit/.env: SGE_<ROLE>_BASE_URL / _API_KEY / _MODEL per role
-
 import appconfig
 import groundwork
 import layouts
-import orchestrate
-import runlog
 import specfix
 import testrun
-from agent import coder, llm, planner, reviewer, semantic
 from engine import (
     accepted, assist, autonomy, capability, changeset, context, drift, graph, inbox,
     index as index_mod, intents, iteration, lifecycle, migration, nodes as nodeops,
@@ -400,10 +389,6 @@ class Cockpit(tk.Tk):
         self.graph_collapsed: set[str] | None = None  # graph view: collapsed subtrees
         self.graph_zoom = 1.0
         self._graph_root: str | None = None  # root the view state belongs to
-        self._run: dict | None = None        # the run in progress, if any
-        self._checking = False               # a goal check in progress (check_goal)
-        self._chain: dict | None = None      # Codex Affected in progress, if any
-        self._run_win: tk.Toplevel | None = None  # the last run's window, hidden or not
         self._save_config()  # persist the resolved root
         self._update_title()
         self.reload_nodes()
@@ -416,9 +401,9 @@ class Cockpit(tk.Tk):
         left = ttk.PanedWindow(main, orient="vertical")
         main.add(left, weight=1)
 
-        # --- target picker + intent input ---
+        # --- target picker ---
         top = ttk.Frame(left)
-        left.add(top, weight=4)
+        left.add(top, weight=0)
         row = ttk.Frame(top)
         row.pack(fill="x")
         ttk.Label(row, text="Target node:").pack(side="left")
@@ -440,50 +425,9 @@ class Cockpit(tk.Tk):
         if self.nodes:
             self.target.current(0)
 
-        ttk.Label(
-            top, text="Intent for Draft (language + examples)  /  change request for Revise"
-        ).pack(anchor="w", pady=(6, 0))
-        self.input = ScrolledText(top, height=8, font=MONO, wrap="word")
-        self.input.pack(fill="both", expand=True)
-        btns = ttk.Frame(top)
-        btns.pack(anchor="e", pady=4)
-        # Both emit a spec into the View on the right; long arrow = Draft (from
-        # scratch), short arrow = Revise (edits the existing spec in place, status kept).
-        # They work from the Intent box, so they sit under it; Compact and Save work
-        # on what the editor holds, so they sit under the editor.
-        self.draft_button = ttk.Button(btns, text="Draft ⟶", command=self.draft)
-        self.draft_button.pack(side="left", padx=3)
-        self.revise_button = ttk.Button(btns, text="Revise →", command=self.revise)
-        self.revise_button.pack(side="left", padx=3)
-
-        # --- guidance pane (small: little text lives here) ---
+        # --- guidance pane ---
         gf = ttk.Frame(left)
         left.add(gf, weight=1)
-
-        # --- two controls, because they are two decisions ---
-        # the SLIDER is the draft gate (D0..D2): who clears a spec you are drafting,
-        # here, now. It stops at D2 because a draft is not on disk and cannot be
-        # migrated. The other two switches do not belong on its scale: the
-        # delegation acts on PENDING HARD changes, per project, and a run is not a
-        # level at all -- it is how a project is operated (AUTONOMY.md 2).
-        af = ttk.Frame(gf)
-        af.pack(fill="x", pady=(0, 2))
-        ttk.Label(af, text="Autonomy").pack(side="left")
-        self.autonomy = tk.IntVar(
-            value=min(int(self.config_data.get("draft_gate", 1) or 0),
-                      autonomy.DRAFT_MAX))
-        self.autonomy_scale = ttk.Scale(
-            af, from_=0, to=autonomy.DRAFT_MAX, orient="horizontal",
-            command=self._on_autonomy)
-        self.autonomy_scale.pack(side="left", fill="x", expand=True, padx=4)
-        self.autonomy_label = ttk.Label(af, font=MONO)
-        self.autonomy_label.pack(side="left")
-        self.autonomy_scale.set(self.autonomy.get())  # after label exists (set fires _on_autonomy)
-        ticks = ttk.Frame(gf)
-        ticks.pack(fill="x")
-        for i in range(autonomy.DRAFT_MAX + 1):
-            ttk.Label(ticks, text=f"D{i}", font=MONO).pack(side="left", expand=True)
-        self._render_autonomy()
 
         # the SWITCH is the delegation (on/off): who accepts a pending HARD change
         # in THIS project. H's act, revocable, recorded in .sge/autonomy.json and
@@ -506,24 +450,24 @@ class Cockpit(tk.Tk):
         # --- view / editor pane ---
         vf = ttk.Frame(main)
         main.add(vf, weight=2)
-        ttk.Label(vf, text="View / Editor  (SPEC.md draft / context / drift)").pack(anchor="w")
+        ttk.Label(vf, text="View / Editor  (SPEC.md / context / drift)").pack(anchor="w")
         # under the editor: what acts on what it holds -- and where Save writes
         vbar = ttk.Frame(vf)
         vbar.pack(side="bottom", fill="x", pady=4)
         ttk.Label(vbar, text="writes to:").pack(side="left", padx=(2, 4))
         ttk.Label(vbar, textvariable=self.target_var, font=MONO).pack(side="left")
-        # what Draft, Revise and Compact put into the editor is not saved until this
+        # an edit by hand is not saved until this
         self.save_button = ttk.Button(vbar, text="Save", command=self.save_spec)
         self.save_button.pack(side="right", padx=3)
-        # the same spec in fewer words -- a draft too, Save decides
-        self.compact_button = ttk.Button(vbar, text="Compact", command=self.compact)
-        self.compact_button.pack(side="right", padx=3)
         self.view = ScrolledText(vf, font=MONO, wrap="none")
         self.view.pack(fill="both", expand=True)
 
         self._set(
             self.guidance,
-            "Step 1 - pick or name a target node, describe the intent, then 'Draft ⟶'.\n"
+            "This window SHOWS a project and is where you decide what is yours: pick a "
+            "node to read its spec, open the tree, answer Requests.\n"
+            "The work itself -- specs by P, code by C, the goal check by H' -- happens "
+            "in your agent harness (/sge:run).\n"
             f"Loaded {len(self.nodes)} node(s) from {self.root_dir}.",
         )
 
@@ -549,16 +493,11 @@ class Cockpit(tk.Tk):
                       ("New Node", self.new_node), ("Rename Node...", self.rename_node),
                       ("Delete Node", self.delete_node)])
         menu("Arch", [("Edit Arch", self.load_arch), ("Save Arch", self.save_arch)])
-        menu("Spec", [("Load Spec", self.load_spec), ("Save Spec", self.save_spec),
-                      ("Compact Spec", self.compact), None,
+        menu("Spec", [("Load Spec", self.load_spec), ("Save Spec", self.save_spec), None,
                       ("Find in Specs...", self.find_in_specs)])
-        menu("Build", [("Build Context", self.build_ctx), ("Codex", self.run_agent),
-                       ("Codex Affected...", self.code_affected),
+        menu("Build", [("Build Context", self.build_ctx),
                        ("Run Tests", self.run_tests_action), None,
-                       ("Edit Goal (GOAL.md)...", self.edit_goal),
-                       ("Check Goal (GOAL.md)", self.check_goal),
-                       ("Start Run...", self.start_run),
-                       ("Show Run Window", self.show_run_window)])
+                       ("Edit Goal (GOAL.md)...", self.edit_goal)])
         menu("Validate", [("Requests...", self.show_requests), None,
                           ("Validate", self.run_validate), ("Drift", self.run_drift),
                           ("Gate", self.run_gate),
@@ -640,30 +579,7 @@ class Cockpit(tk.Tk):
             msg += "\nSPEC YAML check:\n  " + "\n  ".join(heal)
         self._set(self.guidance, msg)
 
-    def _on_autonomy(self, raw: str) -> None:
-        """Snap the slider to a discrete step and lock it at autonomy.DRAFT_MAX:
-        a draft is not on disk, so it cannot be migrated -- the delegation acts on
-        pending HARD changes and is set per project (`cli.py delegate`), not here."""
-        try:
-            lvl = round(float(raw))
-        except (TypeError, ValueError):
-            return
-        capped = max(0, min(lvl, autonomy.DRAFT_MAX))
-        if capped != self.autonomy_scale.get():
-            self.autonomy_scale.set(capped)  # snap back; re-enters here but converges
-        self.autonomy.set(capped)
-        self.config_data["draft_gate"] = capped
-        appconfig.save(self.config_data)
-        self._render_autonomy()
 
-    def _render_autonomy(self) -> None:
-        if not hasattr(self, "autonomy_label"):
-            return  # called during init before the label exists
-        lvl = self.autonomy.get()
-        running = getattr(self, "_run", None) is not None
-        self.autonomy_label.config(
-            text=f"D{lvl} {autonomy.NAMES.get(lvl, '?')}  "
-                 + ("(a run drafts without it)" if running else "(the draft gate)"))
 
     # ---- the delegation: who accepts a pending HARD change here -------------
 
@@ -782,15 +698,8 @@ class Cockpit(tk.Tk):
     def groundwork(self) -> None:
         """Lay a floor, then open the project on it. The dialog collects answers,
         groundwork.plan says what that would write, the person sees it, and only
-        then is anything written -- the one place where a model's wording reaches
-        a layer-1 artefact, through an answer a person gave (groundwork.py)."""
+        then is anything written (groundwork.py)."""
         dialog = GroundworkDialog(self, self.root_dir)
-        try:
-            from agent import planner
-            planner_available = not llm.missing("planner")
-            dialog._planner = planner if planner_available else None
-        except ImportError:  # pragma: no cover
-            pass
         self.wait_window(dialog)
         if not dialog.result:
             return
@@ -826,18 +735,11 @@ class Cockpit(tk.Tk):
         self._save_config()
         self._update_title()
         self.reload_and_refresh()
-        roles = "\n  ".join(f"{role:9} {where}" for role, where in groundwork.endpoints())
         self._set(self.guidance, "The floor is laid:\n  " + "\n  ".join(said)
-                  + f"\n\nroles, as a run would find them:\n  {roles}"
-                  + "\n\nNow grow it: pick the container, say what the first component "
-                    "is for, and press 'Draft ⟶'."
-                  + ("\nFor the agent run: GOAL.md and the manuals are in place -- read "
-                     "the goal once more before you start it."
-                     if (Path(self.root_dir) / "GOAL.md").is_file() else
-                     "\nFor an agent run, write GOAL.md next to this root -- the "
-                     "manuals are already there."))
+                  + "\n\nNow grow it, in your agent harness: write GOAL.md (Build > Edit "
+                    "Goal, or /sge:goal) and start /sge:run. What it builds shows up here "
+                    "-- Reload after a round.")
 
-    # ---- node CRUD -------------------------------------------------------
     def new_node(self) -> None:
         if not self.nodes:
             messagebox.showinfo("New node", "No root node yet. Create example/SPEC.md first.")
@@ -868,7 +770,8 @@ class Cockpit(tk.Tk):
             f"Created `{nid}` ({path})."
             + (f"\nSeeded {seed[0]} and declared it as this container's code -- "
                "C owns it from its first run." if seed else "")
-            + "\nDescribe the intent and click 'Draft ⟶'.",
+            + "\nIts spec is a skeleton: P drafts it in the harness (`draft`), or "
+              "you write it here and Save.",
         )
 
     def rename_node(self) -> None:
@@ -876,8 +779,6 @@ class Cockpit(tk.Tk):
         plan is shown first -- which ids change, which SPEC.md files move, which
         are rewritten -- and nothing happens until H says yes. The code is not
         touched: renaming a node never re-points its globs."""
-        if self._run_busy("Renaming a node"):
-            return
         nid = self._target()
         if nid not in self.nodes:
             messagebox.showinfo("Rename node", "Pick an existing target node first.")
@@ -1300,133 +1201,13 @@ class Cockpit(tk.Tk):
         self.load_spec()
 
     # ---- actions ---------------------------------------------------------
-    @staticmethod
-    def _has_substance(node: dict) -> bool:
-        """Would a fresh draft LOSE something? True once the node says anything of
-        its own -- a contract entry, a code glob. A skeleton from New Node says
-        nothing (`provides: []`), and asking about that would train the answer."""
-        contract = node.get("contract")
-        filled = any(v for v in contract.values()) if isinstance(contract, dict) else bool(contract)
-        return bool(filled or node.get("code"))
 
-    def draft(self) -> None:
-        if self._run_busy("Draft"):
-            return
-        intent = self._get(self.input)
-        if not intent:
-            self._set(self.guidance, "Enter an intent first.")
-            return
-        nid = self._target() or "new.node"
-        n = self.nodes.get(nid, {})
-        parent = n.get("parent", "")
-        kind = n.get("kind", "component")
-        # `cli.py draft` refuses an existing node outright ("change its spec with
-        # revise"); here a person may legitimately want to start over. But Draft
-        # REGENERATES: the layout invariants an archetype seeded into a container,
-        # or anything already written, would be gone on Save -- silently, while a
-        # project is young and nothing is accepted yet.
-        if self._has_substance(n) and not messagebox.askyesno(
-                "Draft over an existing spec?",
-                f"`{nid}` already has a contract of its own.\n\n"
-                "Draft writes a NEW spec from your intent: whatever is there now -- a "
-                "container's code-layout invariants, promises, code globs -- is "
-                "replaced.\n\nRevise keeps what your change does not touch.\n\n"
-                "Draft anyway?", default=messagebox.NO):
-            self._set(self.guidance,
-                      f"Kept the spec of `{nid}`. Use 'Revise ->' to change it: say what "
-                      "this change adds, and P keeps the rest.")
-            return
-        try:
-            spec = planner.draft_spec(
-                intent, nid, parent, kind, self._spine(parent),
-                architecture=self.arch, model=llm.planner_model(),
-                capabilities=capability.build_registry(self.nodes),
-                targets=self._request_targets(),
-            )
-        except RuntimeError as exc:
-            self._set(self.guidance, f"Draft unavailable:\n{exc}")
-            return
-        self._last_intent = (nid, "drafted", intent)   # recorded if it is saved
-        self._set(self.view, spec)
-        guidance = (
-            f"AI draft for `{nid}` is in the editor. Review the contract lines, "
-            "then 'Save'."
-        )
-        # search-before-build: warn if this intent matches an existing capability
-        reranker, _ = self._semantic()
-        hits = capability.find(capability.build_registry(self.nodes), intent, reranker=reranker)
-        hits = [h for h in hits if h["capability"]["node"] != nid and h["score"] >= 0.2]
-        if hits:
-            top = ", ".join(f"{h['capability']['node']} ({h['score']:.2f})" for h in hits[:3])
-            guidance += (
-                f"\n\nREUSE? This intent resembles existing capabilities: {top}.\n"
-                "Consider 'Registry > Find Capability' and depends_on instead of duplicating."
-            )
-        assessed = self._assess(nid, spec)
-        if assessed:
-            guidance += "\n\n" + changeset.report(*assessed)
-        # H' draft review at the SOFT gate (draft gate D1+).
-        level = self.config_data.get("draft_gate", 1)
-        if level >= 1:
-            # The draft just came from the same key and provider, so a missing
-            # review is never "feature off" here -- say so instead of nothing.
-            try:
-                review, missing = self._review(intent, spec), "H' gave no usable answer"
-            except Exception as exc:  # noqa: BLE001 -- advisory: never lose the draft
-                review, missing = None, f"H' review unavailable: {exc}"
-            if review:
-                if level >= 2:  # D2: H' may auto-clear the gate (or escalate)
-                    self._set(self.guidance, self._d2_draft(intent, nid, spec, review))
-                    return
-                guidance += "\n\n" + self._format_review(review) + self._independence_note()  # D1: advisory
-            else:
-                guidance += (f"\n\n{missing}. The draft is unreviewed"
-                             + (" and D2 did not run" if level >= 2 else "")
-                             + " -- review it yourself before Save.")
-        self._set(self.guidance, guidance)
 
-    def _review(self, intent: str, spec: str) -> dict | None:
-        return reviewer.review_draft(
-            intent, spec, architecture=self.arch,
-            registry=capability.build_registry(self.nodes),
-            model=self._reviewer_model(),
-        )
 
-    def _request_targets(self) -> set[str]:
-        """What a decision request may point at here: ARCHITECTURE.md or a node
-        that exists (engine/decisions)."""
-        from engine import decisions
-        return set(self.nodes) | {decisions.ARCHITECTURE}
 
-    def _spine(self, parent: str | None) -> dict:
-        """The contracts from the root down to `parent`: the planner needs the
-        container's code layout, which lives there."""
-        if not parent or parent not in self.nodes:
-            return {}
-        return {a: self.nodes[a].get("contract") for a in graph.spine(self.nodes, parent)}
 
-    def _record_intent(self, nid: str, gate: str | None) -> None:
-        """A saved spec is a growth step: record the intent it came from
-        (engine/intents.py). A draft that is never saved is not one."""
-        last = getattr(self, "_last_intent", None)
-        if last and last[0] == nid:
-            intents.record(self.root_dir, nid, last[1], last[2],
-                           by=llm.planner_model(), gate=gate,
-                           note=last[3] if len(last) > 3 else "")
-            self._last_intent = None
 
-    def _reviewer_model(self) -> str:
-        """The reviewer's model (SGE_REVIEWER_MODEL in cockpit/.env)."""
-        return llm.reviewer_model()
 
-    def _independence_note(self) -> str:
-        """Said wherever a review is shown: a review by the model that wrote the
-        draft is a second pass, not a second opinion."""
-        if self._reviewer_model() != llm.planner_model():
-            return ""
-        return (f"\n  (H' reviewed with {self._reviewer_model()}, the model that drafted "
-                "it -- not an independent review. Give SGE_REVIEWER_* in cockpit/.env "
-                "another model.)")
 
     def _assess(self, nid: str, text: str) -> tuple[dict, dict] | None:
         """Change set + consumer impact of saving `text` as nid's SPEC.md
@@ -1452,170 +1233,11 @@ class Cockpit(tk.Tk):
             return f"\nNOT recorded as accepted: {exc}"
         return f"\nRecorded as accepted by {actor} ({by})."
 
-    def _d2_draft(self, intent: str, nid: str, spec: str, review: dict) -> str:
-        """D2 in the cockpit: engine.autonomy.clear_draft decides (with the planner,
-        the reviewer and the change set injected), this method applies the outcome.
-        approve -> auto-save (the deterministic gate still runs); revise -> the
-        planner applies the findings and H' re-reviews (bounded); a HARD change set,
-        reject, low confidence or a declared protected zone -> escalate to the human."""
-        def revise(text: str, instruction: str) -> str:
-            return planner.revise_spec(text, instruction, architecture=self.arch,
-                                       model=llm.planner_model(),
-                                       spine=self._spine(self.nodes.get(nid, {}).get("parent")),
-                                       consumers=nodeops.dependents_of(self.nodes, nid),
-                                       targets=self._request_targets())
 
-        out = autonomy.clear_draft(
-            spec, review,
-            assess=lambda text: self._assess(nid, text),
-            revise=revise,
-            rereview=lambda text: self._review(intent, text),
-            on_revision=lambda text: self._set(self.view, text),
-        )
-        change = out["change"]
-        gate = change["gate"] if change else None
-        if out["action"] == "accept":
-            return self._d2_accept(nid, out["spec"], out["review"], out["rounds"], gate=gate)
-        show = bool(change) and (gate == "HARD" or change.get("protected"))
-        detail = changeset.report(change, out["reach"]) if show else ""
-        return self._d2_escalate(nid, out["spec"], out["review"], out["reason"],
-                                 gate=gate, detail=detail)
 
-    def _d2_accept(self, nid: str, spec: str, review: dict, rounds: int,
-                   gate: str | None = None) -> str:
-        self._set(self.view, spec)
-        path, _fixes, _ = self._persist_spec(nid, spec)
-        self._record_intent(nid, gate)
-        report = validate.run(self.nodes, self.root_dir)
-        blocked = "gate: BLOCK" in report
-        if not blocked:   # like E on the CLI: only a passing gate clears
-            self._record_accepted(nid, by=self._reviewer_model(), actor="H'")
-        lifecycle.log_autonomy(self.root_dir, {
-            "node": nid, "draft_gate": 2, "verdict": review.get("verdict"),
-            "confidence": review.get("confidence"), "revise_rounds": rounds, "gate": gate,
-            "action": "auto-saved-blocked" if blocked else "auto-saved",
-        })
-        conf = review.get("confidence") or 0.0
-        if blocked:
-            hard = "\n".join(ln for ln in report.splitlines() if ln.strip().startswith("[x]"))
-            self._set(self.view, report)
-            return (f"D2: H' approved & auto-saved {path}, BUT the deterministic gate "
-                    f"BLOCKS (the hard floor wins -- fix needed):\n{hard}")
-        return (f"D2: H' approved (confidence {conf:.2f}, {rounds} revise round(s)) "
-                f"-> auto-saved {path}. Deterministic gate: pass. "
-                "Next: 'Codex' (the context is built automatically)."
-                + self._independence_note())
 
-    def _d2_escalate(self, nid: str, spec: str, review: dict, reason: str,
-                     gate: str | None = None, detail: str = "") -> str:
-        self._set(self.view, spec)
-        lifecycle.log_autonomy(self.root_dir, {
-            "node": nid, "draft_gate": 2, "verdict": review.get("verdict"),
-            "confidence": review.get("confidence"), "gate": gate,
-            "action": "escalated", "reason": reason,
-        })
-        detail = f"{detail}\n\n" if detail else ""
-        return (f"D2 -> ESCALATED to you: {reason}.\n\n{detail}{self._format_review(review)}"
-                f"{self._independence_note()}\n"
-                "Review the draft in the editor and Save manually.")
 
-    @staticmethod
-    def _format_review(review: dict) -> str:
-        conf = review.get("confidence")
-        head = f"H' review: {review.get('verdict', '?').upper()}"
-        if isinstance(conf, (int, float)):
-            head += f" (confidence {conf:.2f})"
-        lines = [head]
-        for f in review.get("findings", []):
-            mark = "[!]" if f.get("severity") == "blocker" else "[-]"
-            area = f"{f['area']}: " if f.get("area") else ""
-            lines.append(f"  {mark} {area}{f['message']}")
-        if not review.get("findings"):
-            lines.append("  (no findings)")
-        lines.append("  (advisory -- the deterministic gate still runs on Validate/Drift.)")
-        return "\n".join(lines)
 
-    def revise(self) -> None:
-        """Edit the target node's EXISTING spec with the AI: the current SPEC.md is
-        transported in, the Intent box holds the change request, status is preserved."""
-        if self._run_busy("Revise"):
-            return
-        nid = self._target()
-        if not nid or nid not in self.nodes:
-            self._set(self.guidance, "Pick an existing target node to revise.")
-            return
-        instruction = self._get(self.input)
-        if not instruction:
-            self._set(self.guidance, "Describe the change in the box, then '<- Revise'.")
-            return
-        path = self.nodes[nid].get("_path")
-        try:
-            current = Path(path).read_text(encoding="utf-8")
-        except OSError as exc:
-            self._set(self.guidance, f"Cannot read current SPEC.md: {exc}")
-            return
-        try:
-            spec, note = planner.revise_spec(
-                current, instruction,
-                architecture=self.arch, model=llm.planner_model(),
-                spine=self._spine(self.nodes[nid].get("parent")),
-                consumers=nodeops.dependents_of(self.nodes, nid),
-                targets=self._request_targets(), with_note=True,
-            )
-        except RuntimeError as exc:
-            self._set(self.guidance, f"Revise unavailable:\n{exc}")
-            return
-        self._last_intent = (nid, "revised", instruction, note)   # recorded if it is saved
-        self._set(self.view, spec)
-        assessed = self._assess(nid, spec)
-        self._set(
-            self.guidance,
-            f"Revised draft for `{nid}` is in the editor (status preserved). Review the "
-            "diff against the current spec, then 'Save'. Then Validate / Drift."
-            + (f"\n\nP's note: {note}" if note else "")
-            + ("\n\n" + changeset.report(*assessed) if assessed else ""),
-        )
-
-    def compact(self) -> None:
-        """P says the target's SAVED spec in fewer words (planner.compact_spec):
-        every promise kept, what is said twice, what ARCHITECTURE.md already says,
-        verification that copies the criteria and revision history gone. Not
-        saved -- it lands in the editor like a revise, with the change set and P's
-        note, and a loud line if a `provides` name went missing on the way."""
-        if self._run_busy("Compact"):
-            return
-        nid = self._target()
-        if nid not in self.nodes:
-            self._set(self.guidance, "Pick an existing target node to compact.")
-            return
-        if self._unsaved_spec():
-            self._set(self.guidance, f"The editor holds a spec of {self._unsaved_spec()} "
-                                     "that is not saved -- Compact works on the saved one. "
-                                     "Save it, or pick the node again to discard it.")
-            return
-        try:
-            current = Path(self.nodes[nid]["_path"]).read_text(encoding="utf-8")
-            spec, note = planner.compact_spec(
-                current, self.arch, spine=self._spine(self.nodes[nid].get("parent")),
-                model=llm.planner_model())
-        except (OSError, RuntimeError) as exc:
-            self._set(self.guidance, f"Compact unavailable:\n{exc}")
-            return
-        lost = planner.lost_promises(current, spec)
-        self._last_intent = (nid, "compacted", "the same spec in fewer words", note)
-        self._set(self.view, spec)
-        assessed = self._assess(nid, spec)
-        said = [f"Compacted draft for `{nid}` is in the editor: "
-                f"{len(current.splitlines())} -> {len(spec.splitlines())} lines. Not saved "
-                "-- read it against the change set below, then 'Save'."]
-        said.append(f"\nWARNING -- compacting dropped from provides: {', '.join(lost)}. "
-                    "Every promise must survive: put it back, or do not save."
-                    if lost else "Every provides name is still there.")
-        if note:
-            said.append(f"\nP's note: {note}")
-        if assessed:
-            said.append("\n" + changeset.report(*assessed))
-        self._set(self.guidance, "\n".join(said))
 
     def load_arch(self) -> None:
         path = Path(self.root_dir) / parser.ARCH_NAME
@@ -1719,14 +1341,16 @@ class Cockpit(tk.Tk):
                 self._set(self.guidance, "Not saved.\n\n" + changeset.report(*assessed))
                 return
         path, fixes, repaired = self._persist_spec(nid, text)
-        self._record_intent(nid, assessed[0]["gate"] if assessed else None)
-        msg = f"Wrote {path}\nNext: 'Codex' (the context is built automatically)."
+        intents.record(self.root_dir, nid, "edited", "edited by hand in the cockpit",
+                       by=getpass.getuser(),
+                       gate=assessed[0]["gate"] if assessed else None)
+        msg = f"Wrote {path}\nNext: Validate > Gate -- it measures what is saved."
         if fixes:
             self._set(self.view, repaired)  # reflect the repaired text back into the editor
             quoted = "\n".join(f"  line {ln}: {c}" for ln, c in fixes)
             msg = (f"Wrote {path}\nAuto-quoted {len(fixes)} YAML line(s) (colon/backtick "
                    f"in an unquoted scalar):\n{quoted}\n"
-                   "Next: 'Codex' (the context is built automatically).")
+                   "Next: Validate > Gate -- it measures what is saved.")
         if assessed:
             msg += "\n" + changeset.summary(assessed[0])
             msg += self._record_accepted(nid, by=getpass.getuser())
@@ -1734,7 +1358,7 @@ class Cockpit(tk.Tk):
 
     def _persist_spec(self, nid: str, text: str):
         """Repair YAML, write the node's SPEC.md, reload nodes. Returns (path, fixes,
-        final_text). No guidance side effects -- shared by Save and D2 auto-accept."""
+        final_text). No guidance side effects."""
         text, fixes = specfix.repair_frontmatter(text)
         node = self.nodes.get(nid)
         path = Path(node["_path"]) if node else Path(self.root_dir) / nid.replace(".", "/") / "SPEC.md"
@@ -1754,8 +1378,8 @@ class Cockpit(tk.Tk):
             return
         self._preview(bundle)
         self._set(self.guidance,
-                  f"Context bundle for `{nid}` -- a preview, read-only: what 'Codex' gives "
-                  "C, built again from the saved specs when you press it. To change what C "
+                  f"Context bundle for `{nid}` -- a preview, read-only: what `code` gives "
+                  "C, built again from the saved specs every time. To change what C "
                   "gets, change the spec (or ARCHITECTURE.md) and save.")
 
     def _preview(self, text: str) -> None:
@@ -1795,8 +1419,6 @@ class Cockpit(tk.Tk):
         changes were pending, each with its diff, so a person sees what is being
         cleared; on a block nothing is, and they wait. HARD changes stay H's, in
         Requests. The same as `cli.py gate`; no tests, no model."""
-        if self._run_busy("The gate"):
-            return
         unsaved = self._unsaved_spec()
         if unsaved and not messagebox.askyesno(
                 "Gate", f"The editor holds a spec of {unsaved} that is not saved; the "
@@ -1837,17 +1459,6 @@ class Cockpit(tk.Tk):
         self._set(self.view, report)
         self._set(self.guidance, "Code drift checked (evidence graph vs declared deps).")
 
-    # ---- capability registry (horizontal reuse axis) --------------------
-    def _semantic(self):
-        """Build the reranker+judge (the planner's model) if enabled and configured.
-        Returns (reranker, judge); either may be None -> lexical fallback."""
-        if not self.config_data.get("semantic_match"):
-            return None, None
-        model = llm.planner_model()
-        try:
-            return semantic.make_reranker(model), semantic.make_judge(model)
-        except Exception:
-            return None, None
 
     def show_requests(self) -> None:
         """H's inbox: requested waivers, decision requests and pending HARD changes,
@@ -1885,8 +1496,6 @@ class Cockpit(tk.Tk):
             return items[int(sel[0])] if sel else None
 
         def run(action, done: str) -> None:
-            if self._run_busy("Deciding now", parent=win):
-                return
             try:
                 action()
             except ValueError as exc:
@@ -1931,24 +1540,16 @@ class Cockpit(tk.Tk):
                 return
             self.target.set(it["subject"])
             self.load_spec()
-            # the change, prepared for P: Revise turns the proposal into the contract
-            self._set(self.input,
-                      f"Apply this decision, requested by {it['node']}: {it['text']}\n"
-                      f"Reason: {it.get('reason', '')}\n"
-                      "Change only what the decision requires; keep everything else.")
             self._set(self.guidance,
                       f"Proposal from {it['node']} for {it['subject']}:\n  {it['text']}\n"
                       f"Reason: {it.get('reason', '')}\n\n"
-                      f"{it['subject']}'s spec is in the editor, and the change is prepared "
-                      "in the Intent box. To resolve it:\n"
-                      "  1. Revise ->  P rewrites the contract as the proposal says.\n"
-                      "  2. Read the result and its change set; change what you mean "
-                      "differently.\n"
-                      "  3. Save      a container's contract is a HARD change: it asks first.\n"
-                      "  4. Resolved  in the Requests window -- removes the request from "
+                      f"{it['subject']}'s spec is in the editor. To resolve it:\n"
+                      "  1. Change the contract as you decide -- by hand here, or have the "
+                      "intent author do it in the harness (`revise`).\n"
+                      "  2. Save      a container's contract is a HARD change: it asks first.\n"
+                      "  3. Resolved  in the Requests window -- removes the request from "
                       f"{it['node']}.\n"
-                      "Or edit the spec by hand instead of step 1. Decided against it? "
-                      "Reject, in the Requests window.")
+                      "Decided against it? Reject, in the Requests window.")
 
         def resolve() -> None:
             it = current()
@@ -1959,28 +1560,6 @@ class Cockpit(tk.Tk):
                 return
             run(lambda: inbox.resolve_decision(self.nodes, it["node"], it["index"], it["text"]),
                 f"Resolved: request removed from {it['node']}.")
-
-        def prepare() -> None:
-            if self._run_busy("A brief", parent=win):
-                return
-            it = current()
-            arch = self.arch
-            model = self._reviewer_model()
-            try:
-                done = assist.prepare(
-                    self.nodes, self.root_dir,
-                    lambda report, old, cur: reviewer.brief_hard_change(
-                        report, old, cur, architecture=arch, model=model),
-                    only={it["node"]})
-            except RuntimeError as exc:
-                messagebox.showerror("Not prepared", f"H' is unavailable: {exc}\n\nYou can "
-                                     "still decide without a brief.", parent=win)
-                return
-            if not done or done[0][1] is None:
-                messagebox.showerror("Not prepared", "H' gave no usable brief. You can "
-                                     "still decide without it.", parent=win)
-                return
-            refresh(f"H' prepared the change on {it['node']}.")
 
         def accept_hard() -> None:
             it = current()
@@ -2033,7 +1612,6 @@ class Cockpit(tk.Tk):
             "accept": ttk.Button(bar, text="Accept (record ADR)", command=accept),
             "open": ttk.Button(bar, text="Open target", command=open_target),
             "resolve": ttk.Button(bar, text="Resolved", command=resolve),
-            "prepare": ttk.Button(bar, text="Prepare (H')", command=prepare),
             "accept_hard": ttk.Button(bar, text="Accept change", command=accept_hard),
             "reject": ttk.Button(bar, text="Reject...", command=reject),
         }
@@ -2068,8 +1646,7 @@ class Cockpit(tk.Tk):
                           "\n                may become verified again."
                           "\nReject          with a reason: the gate BLOCKS until the node is"
                           "\n                restored or changed differently.")
-                enabled = ("prepare", "accept_hard", "reject") if it["brief"] is None \
-                    else ("accept_hard", "reject")
+                enabled = ("accept_hard", "reject")
             elif it["type"] == "delegated":
                 rec = it["record"]
                 self._set(detail,
@@ -2094,8 +1671,7 @@ class Cockpit(tk.Tk):
                 to_arch = it["subject"] == "ARCHITECTURE.md"
                 how = ("Accept   record the proposal as a dated ADR in ARCHITECTURE.md."
                        if to_arch else
-                       "Open target   load that contract, with the change prepared for\n"
-                       "              Revise: P rewrites it, you check and Save -- a\n"
+                       "Open target   load that contract: you change it and Save -- a\n"
                        "              proposal in prose is never merged unseen.\n"
                        "Resolved      after you have saved your change.")
                 self._set(detail,
@@ -2135,15 +1711,12 @@ class Cockpit(tk.Tk):
     def find_capability(self) -> None:
         """Search-before-build: query existing capabilities before creating one."""
         from tkinter import simpledialog
-        seed = self._get(self.input) or ""
         query = simpledialog.askstring(
-            "Find capability", "Describe the capability you need:",
-            initialvalue=seed.splitlines()[0] if seed else "", parent=self)
+            "Find capability", "Describe the capability you need:", parent=self)
         if not query:
             return
         reg = capability.build_registry(self.nodes)
-        reranker, _ = self._semantic()
-        hits = capability.find(reg, query, reranker=reranker)
+        hits = capability.find(reg, query)
         if not hits:
             self._report_window(
                 f"Find capability: {query}",
@@ -2167,9 +1740,8 @@ class Cockpit(tk.Tk):
 
     def show_duplicates(self) -> None:
         """Duplicate detector: surface probable duplicate capabilities."""
-        _, judge = self._semantic()
         try:
-            dups = capability.duplicates(self.nodes, self.root_dir, judge=judge)
+            dups = capability.duplicates(self.nodes, self.root_dir)
         except Exception as exc:
             self._set(self.guidance, f"Duplicates FAILED: {type(exc).__name__}: {exc}")
             return
@@ -2249,30 +1821,9 @@ class Cockpit(tk.Tk):
         (messagebox.showinfo if code == 0 else messagebox.showerror)("Install git hook", out)
         self._set(self.guidance, out)
 
-    # ---- a run: the third switch (AUTONOMY.md), started here ------------
-    _RUN_ENDED = {
-        "done": "The goal is met, as far as E and H' can tell: a green floor, no gap, "
-                "and nothing waiting for you.",
-        "asking": "Something waits for YOU: the floor is green, but the graph carries an "
-                  "open decision request, or the task rests on a decision only you may "
-                  "make. It is in Requests.",
-        "blocked": "The intent author stopped and said why -- the last lines of the run "
-                   "window are its reason. E measured the floor anyway.",
-        "stalled": "A round passed with talk and no command, so the run stopped.",
-        "limit": "The round limit was reached with gaps still open.",
-        "unchecked": "H' could not be reached, so nobody checked the goal. The work stands "
-                     "unjudged.",
-        "error": "The run could not go on. The whole record is in the run's window and "
-                 "in .sge/runs/NN.log.",
-    }
-
     def edit_goal(self) -> tk.Toplevel | None:
-        """GOAL.md of this project, in an editor -- with P to propose a fuller goal
-        from what is there. Nothing is written until Save: the goal is H's prose
-        (SPEC-GROWTH-ENGINE.md 3.12), and P only proposes it. Returns the window
-        (None during a run), so a place in GOAL.md can be shown in it."""
-        if self._run_busy("The goal"):
-            return None
+        """GOAL.md of this project, in an editor. Nothing is written until Save:
+        the goal is H's prose (SPEC-GROWTH-ENGINE.md 3.12). Returns the window."""
         path = Path(self.root_dir) / "GOAL.md"
         text = path.read_text(encoding="utf-8") if path.is_file() else groundwork.task_text(
             groundwork.WriteTask("", "", "", ""))
@@ -2282,679 +1833,57 @@ class Cockpit(tk.Tk):
         bar = ttk.Frame(win, padding=(8, 6))
         bar.pack(side="bottom", fill="x")
         status = ttk.Label(win, anchor="w", foreground="#5f5e5a", padding=(8, 4),
-                           text="The goal a run is measured against. P can propose a "
-                                "fuller one from what is here; nothing is saved until Save.")
+                           text="The goal a run is measured against. Nothing is saved "
+                                "until Save.")
         status.pack(side="bottom", fill="x")
         editor = ScrolledText(win, font=MONO, wrap="word", undo=True)
         editor.pack(side="top", fill="both", expand=True)
         editor.insert("1.0", text)
         editor.edit_reset()
 
-        def suggest() -> None:
-            if llm.missing("planner"):
-                status.config(foreground="#b00000",
-                              text="P is not configured: " + ", ".join(llm.missing("planner")))
-                return
-            current = groundwork.goal_of(editor.get("1.0", "end"))
-            stack = groundwork._values(Path(self.root_dir)).get("CONTAINER", "")
-            button.state(["disabled"])
-            status.config(foreground="#5f5e5a", text="P is proposing ...")
-
-            def work():
-                try:
-                    proposal = groundwork.suggest_goal(
-                        current["purpose"], current["behaviours"], current["always"],
-                        current["out_of_scope"], planner, architecture=self.arch, stack=stack)
-                    error = None if proposal else "P gave no usable proposal."
-                except Exception as exc:  # noqa: BLE001 -- said in the window
-                    proposal, error = None, f"P is unavailable: {exc}"
-                self.after(0, done, current, proposal, error)
-            threading.Thread(target=work, daemon=True).start()
-
-        def done(current: dict, proposal: dict | None, error: str | None) -> None:
-            try:
-                button.state(["!disabled"])
-            except tk.TclError:
-                return                               # the window was closed meanwhile
-            if error:
-                status.config(foreground="#b00000", text=error)
-                return
-            editor.edit_separator()
-            editor.delete("1.0", "end")
-            editor.insert("1.0", groundwork.task_text(groundwork.WriteTask(
-                proposal["behaviours"], proposal["always"], proposal["out_of_scope"],
-                current["purpose"])))
-            editor.edit_separator()
-            status.config(foreground="#0a7d00",
-                          text="P's proposal -- edit it, then Save. Undo (Cmd/Ctrl+Z) brings "
-                               "back what was there; Close without saving keeps GOAL.md.")
-
         def save() -> None:
             path.write_text(editor.get("1.0", "end").rstrip("\n") + "\n", encoding="utf-8")
             status.config(foreground="#0a7d00", text=f"Saved {path}.")
             self._set(self.guidance, f"Goal saved: {path}. A run is measured against it.")
 
-        button = ttk.Button(bar, text="Suggest with P", command=suggest)
-        button.pack(side="left")
         ttk.Button(bar, text="Close", command=win.destroy).pack(side="right")
         ttk.Button(bar, text="Save", command=save).pack(side="right", padx=4)
-        win._suggest, win._done, win._save, win._editor = suggest, done, save, editor
+        win._save, win._editor = save, editor
         return win
 
-    _CHECK_SAID = {
-        "done": "The goal is met, as far as E and H' can tell. Nothing to do.",
-        "gaps": "What GOAL.md asks for is not all there. Close the gaps by hand (Revise, "
-                "Save, Codex) or let a run do it (Build > Start Run...).",
-        "asking": "Nothing is missing, but something waits for you -- in Requests.",
-        "red": "The floor comes first: the failing tests and gate errors are above; "
-               "Run Tests, Validate and Drift show them in full.",
-        "unchecked": "E's floor is green, but nobody checked the goal: H' is not reachable "
-                     "(cockpit/.env, SGE_REVIEWER_*).",
-    }
 
-    def check_goal(self) -> None:
-        """Does the project meet its goal, as it stands? E runs the tests and the
-        gate, and on a green floor H' checks the result against GOAL.md -- what a
-        run's last round says, without the run: no agent, no session, no file
-        changed but the evidence (orchestrate.check). The tests and the call to H'
-        take a while, so it works off the Tk thread; the verdict goes to Guidance,
-        which leaves whatever is in the editor alone."""
-        if self._run_busy("A check"):
-            return
-        if self._checking:
-            self._set(self.guidance, "A check is already running.")
-            return
-        path = Path(self.root_dir) / "GOAL.md"
-        if not path.is_file():
-            self._set(self.guidance, f"No goal to check against: {path} does not exist. "
-                                     "Build > Edit Goal (GOAL.md)... writes one.")
-            return
-        task, root = path.read_text(encoding="utf-8"), self.root_dir
-        self._checking = True
-        self._check_step, self._check_start = 0, time.monotonic()
-        self._tick_check()
 
-        def work() -> None:
-            def progress(step: str) -> None:    # from the worker: hand it to Tk
-                self.after(0, self._check_progress, step)
-            try:
-                result, error = orchestrate.check(root, task, progress=progress), None
-            except Exception as exc:  # noqa: BLE001 -- said in Guidance
-                result, error = None, f"{type(exc).__name__}: {exc}"
-            self.after(0, self._check_done, result, error)
-        threading.Thread(target=work, daemon=True).start()
 
-    def _check_progress(self, step: str) -> None:
-        self._check_step = orchestrate.CHECK_STEPS.index(step)
-        self._render_check()
 
-    def _tick_check(self) -> None:
-        """Redraw every second while the check runs -- one clock, started once."""
-        if self._checking:
-            self._render_check()
-            self.guidance.after(1000, self._tick_check)
 
-    def _render_check(self) -> None:
-        """Where the check is, and for how long, so a long call to H' reads as
-        working, not as hung."""
-        if not self._checking:
-            return
-        lines = [f"Checking against GOAL.md -- {self._fmt(time.monotonic() - self._check_start)}"]
-        for i, step in enumerate(orchestrate.CHECK_STEPS):
-            state = "done" if i < self._check_step else (
-                "working ..." if i == self._check_step else "")
-            lines.append(f"  [{i + 1}/{len(orchestrate.CHECK_STEPS)}] {step}   {state}")
-        if self._check_step == len(orchestrate.CHECK_STEPS) - 1:
-            lines.append("\nH' is one model call; with a high reasoning effort it can take "
-                         "a minute or two.")
-        self._set(self.guidance, "\n".join(lines))
 
-    def _check_done(self, result: dict | None, error: str | None) -> None:
-        self._checking = False
-        self._reload_quiet()     # the tests recorded evidence, the gate may have cleared
-        self._update_requests_badge()
-        if error:
-            self._set(self.guidance, f"The check could not finish: {error}")
-            return
-        self._set(self.guidance, orchestrate.check_text(result) + "\n\n"
-                  + self._CHECK_SAID.get(result["verdict"], "")
-                  + ("\nClick an `in` line to open that place, the words marked."
-                     if result.get("where") else ""))
-        self._link_locations(result.get("where") or [])
 
-    def _link_locations(self, where: list[dict]) -> None:
-        """Make each `in` line of a check in Guidance open its place on a click."""
-        g = self.guidance
-        g.tag_configure("location", foreground="#1a5fb4", underline=True)
-        g.tag_bind("location", "<Enter>", lambda _e: g.configure(cursor="hand2"))
-        g.tag_bind("location", "<Leave>", lambda _e: g.configure(cursor=""))
-        for n, loc in enumerate(where):
-            start = g.search(orchestrate.location_line(loc).strip(), "1.0", stopindex="end")
-            if not start:
-                continue
-            tag = f"location{n}"
-            g.tag_add("location", start, f"{start} lineend")
-            g.tag_add(tag, start, f"{start} lineend")
-            g.tag_bind(tag, "<Button-1>", lambda _e, at=loc: self._reveal(
-                at["in"], at.get("line"), at["quote"]) and None)
 
-    def start_run(self) -> None:
-        """Hand the AUTHORSHIP of intent to an agent, for this project, now.
 
-        Not a setting like the slider and the delegation: a run has a lifetime.
-        It goes in rounds (engine/iteration.py) and ends with a verdict, so the
-        cockpit starts it, shows it, and says how it ended -- it does not offer
-        an on/off switch for something that stops by itself. What it offers is
-        HOW it runs: supervised (on), or unsupervised -- H' answers for you
-        between rounds, and you review it afterwards (engine/unsupervised.py)."""
-        if self._run or self._chain:
-            self._set(self.guidance, "A run or Codex Affected is already in progress in "
-                                     "this cockpit.")
-            return
-        if self._checking:
-            self._set(self.guidance, "A check is running -- start the run when it is done.")
-            return
-        dialog = RunDialog(self, self.root_dir, orchestrate.blockers(self.root_dir),
-                           delegated=autonomy.delegated(self.root_dir))
-        self.wait_window(dialog)
-        if not dialog.result:
-            return
-        task, prompt, rounds, unsupervised = dialog.result
-        argv = [sys.executable, str(Path(__file__).resolve().parent / "orchestrate.py"),
-                self.root_dir, "--task", task, "--max-rounds", str(rounds),
-                *(["--unsupervised"] if unsupervised else []), prompt]
-        try:
-            proc = subprocess.Popen(argv, cwd=self.root_dir, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, bufsize=1)
-        except OSError as exc:
-            self._set(self.guidance, f"The run could not start: {exc}")
-            return
-        self._open_run_window(proc, task, rounds, unsupervised)
 
-    def _open_run_window(self, proc, task: str, rounds: int,
-                         unsupervised: bool = False) -> None:
-        if self._run_win is not None:   # a new run, a new window: the last one goes
-            try:
-                self._run_win.destroy()
-            except tk.TclError:
-                pass
-        win = tk.Toplevel(self)
-        win.title(f"Run - {self.root_dir}")
-        win.geometry("1000x700")
-        # Close only HIDES it -- the run goes on, and Build > Show Run Window
-        # brings back all of it, during the run and after, to read how it ended
-        win.protocol("WM_DELETE_WINDOW", win.withdraw)
-        self._run_win = win
-        status = ttk.Label(win, anchor="w", font=MONO, foreground="#0a7d00")
-        status.pack(side="top", fill="x", padx=4, pady=(4, 0))
-        bar = ttk.Frame(win)
-        bar.pack(side="bottom", fill="x", padx=4, pady=4)
-        ttk.Button(bar, text="Close", command=win.withdraw).pack(side="right")
-        out = ScrolledText(win, font=MONO, wrap="none")
-        out.pack(side="top", fill="both", expand=True)
-        out.insert("end", f"===== RUN{' (UNSUPERVISED)' if unsupervised else ''}   "
-                          f"root: {self.root_dir}   goal: {task}   "
-                          f"at most {rounds} round(s)   pid: {proc.pid} =====\n")
-        st = {"proc": proc, "win": win, "out": out, "status": status, "round": 0,
-              "rounds": rounds, "outcome": None, "start": time.monotonic(),
-              "last_output": time.monotonic(), "review": []}
-        self._run = st
-        self._lock_for_run(True)
-        self._set(self.guidance,
-                  "A run is in progress. It is unattended by definition: it writes specs "
-                  "through P and code through C, and E and H' check every round.\n"
-                  "Your way in is the Requests window, after a round -- Draft and Revise "
-                  "are locked while it writes.\n"
-                  "Closing the run's window only hides it: Build > Show Run Window "
-                  "brings it back.")
-        threading.Thread(target=self._run_read, args=(proc.stdout, st), daemon=True).start()
-        self._monitor_run(st)
 
-    def show_run_window(self) -> None:
-        """The window of the run in progress -- or of the last one, to read how it
-        ended -- back in front."""
-        win = self._run_win
-        try:
-            if win is not None and win.winfo_exists():
-                win.deiconify()
-                win.lift()
-                return
-        except tk.TclError:
-            pass
-        self._set(self.guidance,
-                  "No run in this cockpit session yet. Every run is recorded in "
-                  f"{Path(self.root_dir) / '.sge' / 'runs'}: NN.log holds what its window "
-                  "showed.")
 
-    def _run_read(self, stream, st: dict) -> None:
-        """Render the run's stream into its window (runlog.py -- the same lines
-        the run's own log in the project holds), and let the cockpit catch up after
-        every round: a round writes specs, records tests, and may leave a
-        question behind."""
-        for line in stream:
-            st["last_output"] = time.monotonic()
-            try:
-                event = json.loads(line)
-            except ValueError:   # stderr, merged in: it belongs in the window verbatim
-                self.after(0, self._append_out, st["out"], line.rstrip("\n") + "\n")
-                continue
-            for text in runlog.lines(event) or []:
-                self.after(0, self._append_out, st["out"], text + "\n")
-            if event.get("type") == "sge.round":
-                self.after(0, self._run_round, st, event)
-            elif runlog.outcome(event):
-                st["outcome"] = runlog.outcome(event)
-                st["why"] = event.get("why") or ""
-                st["review"] = event.get("review") or []
-        st["proc"].wait()
-        self.after(0, self._run_finished, st)
 
-    def _run_round(self, st: dict, event: dict) -> None:
-        """A round is over: the graph on disk moved, so the cockpit re-reads it."""
-        st["round"] = event.get("round") or st["round"]
-        self._reload_quiet()
 
-    def _monitor_run(self, st: dict) -> None:
-        """~1/s: which round, how long, whether anything is still happening."""
-        proc = st["proc"]
-        elapsed = self._fmt(time.monotonic() - st["start"])
-        try:
-            if proc.poll() is None:
-                idle = self._fmt(time.monotonic() - st["last_output"])
-                st["status"].config(
-                    foreground="#0a7d00",
-                    text=f"RUNNING  round {max(st['round'], 1)}/{st['rounds']}   "
-                         f"pid {proc.pid}   elapsed {elapsed}   last output {idle} ago")
-                st["win"].after(1000, self._monitor_run, st)
-        except tk.TclError:
-            return  # the window was closed; the run itself goes on
 
-    def _run_finished(self, st: dict) -> None:
-        rc = st["proc"].returncode
-        outcome = st["outcome"] or ("done" if rc == 0 else "error")
-        self._run = None
-        self._lock_for_run(False)
-        self._append_out(st["out"], f"\n===== RUN {outcome.upper()}   after "
-                                    f"{st['round']} round(s), exit {rc} =====\n")
-        try:
-            st["status"].config(foreground="#000000" if outcome == "done" else "#b00000",
-                                text=f"{outcome.upper()}   after {st['round']} round(s)   "
-                                     f"elapsed {self._fmt(time.monotonic() - st['start'])}")
-        except tk.TclError:
-            pass
-        self._reload_quiet()
-        said = self._RUN_ENDED.get(outcome, f"The run ended: {outcome}.")
-        if st.get("why"):
-            said += f"\nWhy: {st['why']}"
-        review = st.get("review") or []
-        if review:
-            said += (f"\nH' decided {len(review)} thing(s) in your place -- "
-                     "each waits in Requests for your review: accept to confirm, reject to "
-                     "take it back.")
-        self._set(self.guidance, f"Run {outcome.upper()}.\n{said}\n\n"
-                                 f"{self.requests_button.cget('text')} -- and the gate is "
-                                 f"what the next run reads, so check Validate too.")
-        if outcome == "asking" or review:
-            self.show_requests()
 
-    def _lock_for_run(self, locked: bool) -> None:
-        """Draft, Revise and Save write the same SPEC.md files the run writes. While
-        it runs they are off -- not to protect the engine (the gate would catch it)
-        but so nobody edits under a writer they cannot see. The slider goes with
-        them: a run drafts through the command line, which no slider reaches, so
-        while one runs the draft gate decides nothing."""
-        for button in (getattr(self, "draft_button", None), getattr(self, "revise_button", None),
-                       getattr(self, "compact_button", None), getattr(self, "save_button", None)):
-            try:
-                button.configure(state="disabled" if locked else "normal")
-            except (AttributeError, tk.TclError):
-                pass
-        scale = getattr(self, "autonomy_scale", None)
-        if scale is not None:
-            try:
-                scale.state(["disabled"] if locked else ["!disabled"])
-            except tk.TclError:
-                pass
-        self._render_autonomy()
 
-    def _run_busy(self, what: str, parent=None) -> bool:
-        """True, and says so, while a run -- or Codex Affected -- is in progress."""
-        if self._chain:
-            message = (f"Codex Affected is coding ({self._chain['step']}). {what} would "
-                       "write the same files. Wait for it to end -- its window says when.")
-        elif self._run:
-            message = (f"A run is in progress (round {max(self._run['round'], 1)}). {what} "
-                       "would write the same files. Wait for the run to end -- its window "
-                       "says when.")
-        else:
-            return False
-        if parent is not None:
-            messagebox.showinfo("A run is in progress", message, parent=parent)
-        else:
-            self._set(self.guidance, message)
-        return True
 
-    def code_affected(self) -> None:
-        """C implements the target node AND whoever uses it -- its consumers by
-        depends_on, the ancestors whose code imports it -- one after the other,
-        what a node uses first; then the tests, the whole build, and the gate.
-        The same as Codex on each in turn and Run Tests after: the list and the
-        order are what it adds. It runs `cli.py code ROOT ID --affected` as a
-        process of its own, shown like a run: the writers are locked while C
-        writes, and Close only hides the window."""
-        if self._run_busy("Codex Affected"):
-            return
-        if self._checking:
-            self._set(self.guidance, "A check is running -- start this when it is done.")
-            return
-        nid = self._target()
-        if nid not in self.nodes:
-            self._set(self.guidance, "Pick an existing target node first.")
-            return
-        if self._unsaved_spec():
-            self._set(self.guidance, f"The editor holds a spec of {self._unsaved_spec()} "
-                                     "that is not saved, and C implements the SAVED one. "
-                                     "'Save' first -- or pick the node again to discard it.")
-            return
-        lacking = llm.missing("coder")
-        if lacking:
-            self._set(self.guidance, "The coder cannot start: fix " + ", ".join(lacking)
-                      + " in cockpit/.env")
-            return
-        order = changeset.affected(self.nodes, self.root_dir, nid)
-        if not messagebox.askyesno(
-                "Codex Affected",
-                "C implements, one after the other:\n"
-                + "\n".join(f"  {i}. {n}" for i, n in enumerate(order, 1))
-                + "\n\nthen the tests -- the whole build -- and the gate. It stops at "
-                  "the first node C fails on.\n\nStart?"):
-            return
-        argv = [sys.executable, str(Path(__file__).resolve().parent / "cli.py"),
-                "code", self.root_dir, nid, "--affected"]
-        try:
-            proc = subprocess.Popen(argv, cwd=self.root_dir, stdin=subprocess.DEVNULL,
-                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    text=True, bufsize=1)
-        except OSError as exc:
-            self._set(self.guidance, f"Codex Affected could not start: {exc}")
-            return
-        self._open_affected_window(proc, order)
 
-    def _open_affected_window(self, proc, order: list[str]) -> None:
-        if self._run_win is not None:   # one window for the last long job, like a run
-            try:
-                self._run_win.destroy()
-            except tk.TclError:
-                pass
-        win = tk.Toplevel(self)
-        win.title(f"Codex Affected - {self.root_dir}")
-        win.geometry("1000x700")
-        win.protocol("WM_DELETE_WINDOW", win.withdraw)
-        self._run_win = win
-        status = ttk.Label(win, anchor="w", font=MONO, foreground="#0a7d00")
-        status.pack(side="top", fill="x", padx=4, pady=(4, 0))
-        bar = ttk.Frame(win)
-        bar.pack(side="bottom", fill="x", padx=4, pady=4)
-        ttk.Button(bar, text="Close", command=win.withdraw).pack(side="right")
-        out = ScrolledText(win, font=MONO, wrap="none")
-        out.pack(side="top", fill="both", expand=True)
-        out.insert("end", f"===== CODEX AFFECTED   {' -> '.join(order)}   "
-                          f"pid: {proc.pid} =====\n")
-        st = {"proc": proc, "win": win, "out": out, "status": status, "order": order,
-              "step": f"1/{len(order)} {order[0]}", "verdict": "",
-              "start": time.monotonic(), "last_output": time.monotonic()}
-        self._chain = st
-        self._lock_for_run(True)
-        self._set(self.guidance, f"Codex Affected: C codes {', '.join(order)}, in that "
-                                 "order, then the tests and the gate run. Draft, Revise and "
-                                 "Save are locked while C writes. Closing the window only "
-                                 "hides it: Build > Show Run Window brings it back.")
-        threading.Thread(target=self._affected_read, args=(proc.stdout, st), daemon=True).start()
-        self._monitor_affected(st)
 
-    def _affected_read(self, stream, st: dict) -> None:
-        for line in stream:
-            st["last_output"] = time.monotonic()
-            m = re.match(r"===== (\d+/\d+)  C implements (\S+) =====", line)
-            if m:
-                st["step"] = f"{m.group(1)} {m.group(2)}"
-            if line.startswith("AFFECTED "):
-                st["verdict"] = line.strip()
-            self.after(0, self._append_out, st["out"], line)
-        st["proc"].wait()
-        self.after(0, self._affected_finished, st)
 
-    def _monitor_affected(self, st: dict) -> None:
-        try:
-            if st["proc"].poll() is None and self._chain is st:
-                st["status"].config(
-                    foreground="#0a7d00",
-                    text=f"CODING  {st['step']}   elapsed "
-                         f"{self._fmt(time.monotonic() - st['start'])}   last output "
-                         f"{self._fmt(time.monotonic() - st['last_output'])} ago")
-                st["win"].after(1000, self._monitor_affected, st)
-        except tk.TclError:
-            return
 
-    def _affected_finished(self, st: dict) -> None:
-        self._chain = None
-        self._lock_for_run(False)
-        self._reload_quiet()
-        self._update_requests_badge()
-        verdict = st["verdict"] or f"AFFECTED ENDED: exit {st['proc'].returncode}"
-        try:
-            st["status"].config(foreground="#000000" if "DONE" in verdict else "#b00000",
-                                text=verdict)
-        except tk.TclError:
-            pass
-        self._set(self.guidance, verdict + (
-            "\nEverything it reached is coded, built and gated. Check Goal tells whether "
-            "the whole still meets GOAL.md." if "DONE" in verdict else
-            "\nThe window says where it stopped; the gate and Requests say what is open."))
 
-    def run_agent(self) -> None:
-        if self._run_busy("The coder"):
-            return
-        nid = self._target()
-        if nid not in self.nodes:
-            self._set(self.guidance, "Pick an existing target node first.")
-            return
-        # C gets Context(N) built NOW from the saved specs -- never the editor's text,
-        # as `cli.py code` and every run do: C must implement what the gate measures,
-        # and an edit of the bundle would be recorded nowhere
-        unsaved = self._unsaved_spec()
-        if unsaved:
-            self._set(self.guidance,
-                      f"The editor holds a spec of {unsaved} that is not saved, and C "
-                      "implements the SAVED SPEC.md. 'Save' first -- or pick the node "
-                      "again to discard it.")
-            return
-        bundle = self._context_bundle(nid)
-        if bundle is None:
-            return
-        self._preview(bundle)  # what C got, to read
-        node = self.nodes.get(nid)
-        broot = coder.build_root_for_node(node, self.root_dir) if node else None
 
-        # C on its own endpoint (cockpit/.env: SGE_CODER_*), as `cli.py code` runs it
-        try:
-            command, env = coder.command()
-        except RuntimeError as exc:
-            self._set(self.guidance, f"The coder cannot start: {exc}")
-            return
-        # launch first so the monitor has the pid (codex can sit silent after an
-        # `exec` for a while; the status bar shows it is still alive + working).
-        try:
-            proc = coder.implement(
-                bundle, nid, node=node, project_root=self.root_dir,
-                command=command, env=env,
-            )
-        except OSError as exc:
-            self._set(self.guidance, f"Could not launch coder: {exc}")
-            return
 
-        # separate output window (keeps the right View pane clean)
-        win = tk.Toplevel(self)
-        win.title(f"Codex output - {nid}   (cwd: {broot})")
-        win.geometry("960x720")
-        status = ttk.Label(win, anchor="w", font=MONO, foreground="#0a7d00")
-        status.pack(side="top", fill="x", padx=4, pady=(4, 0))
 
-        # follow-up input bar at the bottom: ask Codex more; the prior output is
-        # replayed with the question (codex exec is single-shot, no live session).
-        bar = ttk.Frame(win)
-        bar.pack(side="bottom", fill="x", padx=4, pady=4)
-        entry = tk.Text(bar, font=MONO, height=3, wrap="word")  # 3-line follow-up input
-        entry.pack(side="left", fill="both", expand=True)
-        btncol = ttk.Frame(bar)
-        btncol.pack(side="left", fill="y", padx=(4, 0))
-        send_btn = ttk.Button(btncol, text="Ask Codex")
-        send_btn.pack(side="top", fill="x")
-        clear_btn = ttk.Button(btncol, text="Clear")
-        clear_btn.pack(side="top", fill="x", pady=(4, 0))
-        ttk.Button(btncol, text="Close", command=win.destroy).pack(side="top", fill="x", pady=(4, 0))
 
-        out = ScrolledText(win, font=MONO, wrap="none")
-        out.pack(side="top", fill="both", expand=True)
-        out.insert("end", f"===== CODER OUTPUT  (node: {nid}, cwd: {broot}, pid: {proc.pid}) =====\n")
-
-        st = {
-            "start": time.monotonic(), "last_output": time.monotonic(),
-            "transcript": "", "bundle": bundle, "nid": nid, "cwd": str(broot) if broot else None,
-            "command": command, "env": env, "running": False,
-            "win": win, "status": status, "out": out, "entry": entry, "send_btn": send_btn,
-        }
-        send_btn.configure(command=lambda: self._codex_followup(st))
-        clear_btn.configure(command=lambda: self._codex_clear(st))
-        # Enter inserts a newline (3-line box); send with the button or Cmd/Ctrl+Enter.
-        entry.bind("<Control-Return>", lambda _e: (self._codex_followup(st), "break")[1])
-        entry.bind("<Command-Return>", lambda _e: (self._codex_followup(st), "break")[1])
-        self._set(self.guidance,
-                  f"Built the context bundle for `{nid}` from the saved specs -- it is in "
-                  f"the editor.\nCoding agent running in {broot} ...\n"
-                  "(see the Codex output window)")
-        self._start_codex_stream(proc, st)
-
-    def _start_codex_stream(self, proc, st: dict) -> None:
-        st["running"] = True
-        try:
-            st["send_btn"].configure(state="disabled")  # no concurrent runs
-        except tk.TclError:
-            pass
-        threading.Thread(target=self._agent_read, args=(proc, st), daemon=True).start()
-        self._monitor_codex(proc, st)
-
-    def _agent_read(self, proc, st: dict) -> None:
-        for line in proc.stdout:  # type: ignore[union-attr]
-            st["last_output"] = time.monotonic()
-            st["transcript"] += line
-            self.after(0, self._append_out, st["out"], line)
-        proc.wait()
-        self.after(0, self._append_out, st["out"], f"\n===== finished (exit {proc.returncode}) =====\n")
-        self.after(0, self._codex_finished, proc.returncode, st)
-
-    def _codex_finished(self, returncode: int, st: dict) -> None:
-        st["running"] = False
-        try:
-            st["send_btn"].configure(state="normal")
-        except tk.TclError:
-            pass
-        self._coder_done(returncode)
-
-    def _codex_clear(self, st: dict) -> None:
-        """Reset the replayed conversation: the next 'Ask Codex' starts fresh from the
-        node bundle only (drops accumulated output). The bundle prefix is kept."""
-        st["transcript"] = ""
-        try:
-            st["out"].delete("1.0", "end")
-            st["out"].insert(
-                "end", "===== context cleared -- next 'Ask Codex' starts fresh "
-                "from the node bundle =====\n")
-            st["entry"].delete("1.0", "end")
-        except tk.TclError:
-            pass
-
-    def _codex_followup(self, st: dict) -> None:
-        """Send a follow-up: replay context + prior output + the new message as a
-        fresh codex exec run, streamed into the same window."""
-        if st.get("running"):
-            return  # a run is already in progress
-        msg = st["entry"].get("1.0", "end").strip()
-        if not msg:
-            return
-        st["entry"].delete("1.0", "end")
-        self._append_out(st["out"], f"\n\n>>> YOU: {msg}\n\n")
-        prompt = coder.followup_prompt(st["bundle"], st["nid"], st["transcript"][-20000:], msg)
-        try:
-            proc = coder.run_prompt(prompt, st["cwd"], st["command"], st["env"])
-        except OSError as exc:
-            self._append_out(st["out"], f"(could not launch coder: {exc})\n")
-            return
-        st["start"] = time.monotonic()
-        st["last_output"] = time.monotonic()
-        self._start_codex_stream(proc, st)
-
-    def _monitor_codex(self, proc, st: dict) -> None:
-        """Refresh the status bar ~1/s: state, elapsed, process-tree CPU, idle time.
-        Lets you tell 'working silently' (CPU>0) from 'possibly stuck' (CPU~0, idle)."""
-        rc = proc.poll()
-        elapsed = self._fmt(time.monotonic() - st["start"])
-        try:
-            if rc is None:
-                cpu = self._proc_tree_cpu(proc.pid)
-                cpu_s = f"{cpu:.0f}%" if cpu is not None else "n/a"
-                idle = self._fmt(time.monotonic() - st["last_output"])
-                st["status"].config(
-                    foreground="#0a7d00",
-                    text=f"RUNNING  pid {proc.pid}   elapsed {elapsed}   "
-                         f"CPU(tree) {cpu_s}   last output {idle} ago",
-                )
-                st["win"].after(1000, self._monitor_codex, proc, st)
-            else:
-                st["status"].config(
-                    foreground="#000000" if rc == 0 else "#b00000",
-                    text=f"FINISHED  exit {rc}   elapsed {elapsed}   (Ask Codex to continue)",
-                )
-        except tk.TclError:
-            return  # output window was closed; stop polling
 
     @staticmethod
     def _fmt(seconds: float) -> str:
         s = int(seconds)
         return f"{s // 60:02d}:{s % 60:02d}"
 
-    @staticmethod
-    def _proc_tree_cpu(pid: int) -> float | None:
-        """Summed %CPU of `pid` and all its descendants (codex + mvn/java/...)."""
-        try:
-            text = subprocess.run(
-                ["ps", "-axo", "pid=,ppid=,pcpu="],
-                capture_output=True, text=True, timeout=2,
-            ).stdout
-        except (OSError, subprocess.SubprocessError):
-            return None
-        kids: dict[int, list[int]] = {}
-        cpu: dict[int, float] = {}
-        for line in text.splitlines():
-            parts = line.split()
-            if len(parts) < 3:
-                continue
-            try:
-                p, pp, c = int(parts[0]), int(parts[1]), float(parts[2])
-            except ValueError:
-                continue
-            kids.setdefault(pp, []).append(p)
-            cpu[p] = c
-        total, stack, seen = 0.0, [pid], set()
-        while stack:
-            x = stack.pop()
-            if x in seen:
-                continue
-            seen.add(x)
-            total += cpu.get(x, 0.0)
-            stack.extend(kids.get(x, []))
-        return total
 
     @staticmethod
     def _append_out(widget: ScrolledText, text: str) -> None:
@@ -2965,8 +1894,6 @@ class Cockpit(tk.Tk):
             pass
 
     def run_tests_action(self) -> None:
-        if self._run_busy("A test run"):
-            return
         nid = self._target()
         node = self.nodes.get(nid) or {"_dir": self.root_dir}
         try:
@@ -3010,15 +1937,6 @@ class Cockpit(tk.Tk):
                     f"({'backs' if passed else 'BLOCKS'} status 'verified').")
         self._set(self.guidance, msg)
 
-    def _coder_done(self, returncode: int) -> None:
-        heal = self._heal_specs()  # the coder may have written a SPEC.md with broken YAML
-        self.reload_nodes()
-        self.target["values"] = sorted(self.nodes)
-        msg = (f"Coder finished (exit {returncode}). Reloaded.\n"
-               "Next: 'Run Tests' (the whole build), then Validate > Gate.")
-        if heal:
-            msg += "\nSPEC YAML check:\n  " + "\n  ".join(heal)
-        self._set(self.guidance, msg)
 
 
 class NewNodeDialog(tk.Toplevel):
@@ -3129,7 +2047,6 @@ class GroundworkDialog(tk.Toplevel):
         super().__init__(parent)
         self.title("New project")
         self.result: dict | None = None
-        self._planner = None          # set by the caller when P has an endpoint
 
         buttons = ttk.Frame(self, padding=(12, 6, 12, 10))
         buttons.pack(side="bottom", fill="x")
@@ -3228,16 +2145,6 @@ class GroundworkDialog(tk.Toplevel):
                   text="One line each. 'Done means' is filled in for you -- it is the "
                        "method's standard, not yours to invent.").grid(
             row=len(groundwork.TASK_PROMPTS) * 3, column=0, sticky="w", padx=(16, 0))
-        suggest = ttk.Frame(self.goal_frame)
-        suggest.grid(row=len(groundwork.TASK_PROMPTS) * 3 + 1, column=0, sticky="w",
-                      padx=(16, 0), pady=(6, 0))
-        self.suggest_button = ttk.Button(suggest, text="Suggest with P",
-                                         command=self._suggest_goal)
-        self.suggest_button.pack(side="left")
-        self.suggest_status = ttk.Label(
-            suggest, foreground="#5f5e5a",
-            text="P turns your few words into a fuller goal -- you edit it; it stays yours.")
-        self.suggest_status.pack(side="left", padx=(8, 0))
         row += 1
 
         self.bind("<Escape>", lambda _e: self._cancel())
@@ -3264,49 +2171,8 @@ class GroundworkDialog(tk.Toplevel):
             for sequence in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
                 self.unbind_all(sequence)
 
-    def _goal_context(self) -> tuple[str, str]:
-        """(architecture, stack) as the dialog stands: what P must not contradict."""
-        kept = [line for var, line in self.defaults if var.get()]
-        kept += [entry.get().strip() for _q, entry in self.answers if entry.get().strip()]
-        return "\n".join(f"- {line}" for line in kept), self.layout_box.get()
 
-    def _suggest_goal(self) -> None:
-        """Ask P for a fuller goal, in the background; fill the fields with it."""
-        if not self._planner:
-            self.suggest_status.config(foreground="#b00000",
-                                       text="P has no endpoint (SGE_PLANNER_* in cockpit/.env).")
-            return
-        fields = {key: box.get("1.0", "end").strip() for key, box in self.goal.items()}
-        architecture, stack = self._goal_context()
-        purpose = self.purpose_entry.get().strip()
-        self.suggest_button.state(["disabled"])
-        self.suggest_status.config(foreground="#5f5e5a", text="P is proposing ...")
 
-        def work():
-            try:
-                proposal = groundwork.suggest_goal(
-                    purpose, fields["behaviours"], fields["always"], fields["out_of_scope"],
-                    self._planner, architecture=architecture, stack=stack)
-                error = None if proposal else "P gave no usable proposal."
-            except Exception as exc:  # noqa: BLE001 -- said in the dialog, never raised
-                proposal, error = None, f"P is unavailable: {exc}"
-            self.after(0, self._apply_goal_suggestion, proposal, error)
-        threading.Thread(target=work, daemon=True).start()
-
-    def _apply_goal_suggestion(self, proposal: dict | None, error: str | None) -> None:
-        try:
-            self.suggest_button.state(["!disabled"])
-        except tk.TclError:
-            return                                   # the dialog was closed meanwhile
-        if error:
-            self.suggest_status.config(foreground="#b00000", text=error)
-            return
-        for key, box in self.goal.items():
-            box.delete("1.0", "end")
-            box.insert("1.0", proposal.get(key, ""))
-        self.suggest_status.config(
-            foreground="#0a7d00",
-            text="P's proposal -- read it, change what you mean differently. It is your goal.")
 
     def _toggle_goal(self) -> None:
         """Open or close the goal fields -- and, opening them, scroll them into
@@ -3326,14 +2192,13 @@ class GroundworkDialog(tk.Toplevel):
             self.dir_entry.insert(0, chosen)
 
     def _invariants(self) -> list[str]:
-        """The kept defaults, then one line per answered question -- worded by P
-        when it is reachable, and by the person otherwise."""
+        """The kept defaults, then one line per answered question, in the
+        person's words."""
         lines = [line for var, line in self.defaults if var.get()]
         for question, entry in self.answers:
             said = entry.get().strip()
             if said:
-                lines.append(groundwork.propose(question, said, self._planner)
-                             if self._planner else said)
+                lines.append(said)
         return lines
 
     def _ok(self) -> None:
@@ -3364,118 +2229,6 @@ class GroundworkDialog(tk.Toplevel):
         self.destroy()
 
 
-class RunDialog(tk.Toplevel):
-    """Start a run: the goal it will be measured against, the first prompt, and
-    how many rounds it may take.
-
-    `missing` is what this project still lacks (orchestrate.blockers). It is
-    shown, and while anything is left the button stays off: a run that starts
-    without its goal, its manuals or an endpoint fails slowly, and the failure
-    reads like the agent's.
-
-    `delegated` says whether this project's delegation is on: an unsupervised
-    run needs it, so without it that choice is offered but off, with the reason.
-
-    `result` is (task, prompt, max_rounds, unsupervised), or None.
-    """
-
-    def __init__(self, parent: tk.Tk, root_dir: str, missing: list[str],
-                 delegated: bool = False) -> None:
-        super().__init__(parent)
-        self.title("Start a run")
-        self.result: tuple[str, str, int, bool] | None = None
-
-        body = ttk.Frame(self, padding=12)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text=f"An agent writes the intent for {root_dir}. It is unattended: "
-                             "it reaches P and C\nthrough the engine, and after every round "
-                             "E checks the floor and H' the goal.",
-                  justify="left").grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 8))
-
-        ttk.Label(body, text="Goal (GOAL.md):").grid(row=1, column=0, sticky="w", pady=3)
-        self.task_entry = ttk.Entry(body, width=58)
-        self.task_entry.insert(0, str(Path(root_dir) / "GOAL.md"))
-        self.task_entry.grid(row=1, column=1, sticky="we", pady=3)
-        ttk.Button(body, text="Browse...", command=self._browse).grid(row=1, column=2, padx=4)
-
-        ttk.Label(body, text="At most:").grid(row=2, column=0, sticky="w", pady=3)
-        self.rounds = tk.IntVar(value=iteration.MAX_ROUNDS)
-        spin = ttk.Frame(body)
-        spin.grid(row=2, column=1, sticky="w", pady=3)
-        ttk.Spinbox(spin, from_=1, to=20, width=4, textvariable=self.rounds).pack(side="left")
-        ttk.Label(spin, text="  round(s) -- after each one the agent is resumed with what "
-                             "is missing; 1 means no second try").pack(side="left")
-
-        ttk.Label(body, text="Run:").grid(row=3, column=0, sticky="nw", pady=3)
-        self.unsupervised = tk.BooleanVar(value=False)
-        modes = ttk.Frame(body)
-        modes.grid(row=3, column=1, columnspan=2, sticky="w", pady=3)
-        ttk.Radiobutton(modes, text="on -- what is above a node waits for you; the run "
-                                    "ends `asking` and you answer",
-                        variable=self.unsupervised, value=False,
-                        command=self._mode_changed).pack(anchor="w")
-        ttk.Radiobutton(modes, text="unsupervised -- H' answers for you between rounds; "
-                                    "you review every answer afterwards",
-                        variable=self.unsupervised, value=True, command=self._mode_changed,
-                        state="normal" if delegated else "disabled").pack(anchor="w")
-        if not delegated:
-            ttk.Label(modes, text="    (needs the delegation on -- the switch beside the "
-                                  "slider)", foreground="#5f5e5a").pack(anchor="w")
-
-        ttk.Label(body, text="First prompt:").grid(row=4, column=0, sticky="nw", pady=3)
-        self.prompt = tk.Text(body, font=MONO, height=8, width=70, wrap="word")
-        self.prompt.insert("1.0", orchestrate.first_prompt())
-        self.prompt.grid(row=4, column=1, columnspan=2, sticky="we", pady=3)
-
-        if missing:
-            ttk.Label(body, text="Not ready for a run:", foreground="#b00000",
-                      font=(MONO[0], MONO[1], "bold")).grid(row=5, column=0, columnspan=3,
-                                                            sticky="w", pady=(10, 2))
-            ttk.Label(body, text="\n".join(f"  {line}" for line in missing),
-                      foreground="#b00000", justify="left").grid(row=6, column=0, columnspan=3,
-                                                                 sticky="w")
-
-        buttons = ttk.Frame(body)
-        buttons.grid(row=7, column=0, columnspan=3, sticky="e", pady=(12, 0))
-        ttk.Button(buttons, text="Cancel", command=self._cancel).pack(side="right", padx=3)
-        self.start_button = ttk.Button(buttons, text="Start the run", command=self._ok,
-                                       state="disabled" if missing else "normal")
-        self.start_button.pack(side="right", padx=3)
-
-        self.transient(parent)
-        self.grab_set()
-
-    def _mode_changed(self) -> None:
-        """Swap the first prompt with the mode -- unless H has edited it."""
-        now = self.prompt.get("1.0", "end").strip()
-        other = orchestrate.first_prompt(not self.unsupervised.get())
-        if now == other:
-            self.prompt.delete("1.0", "end")
-            self.prompt.insert("1.0", orchestrate.first_prompt(self.unsupervised.get()))
-
-    def _browse(self) -> None:
-        path = filedialog.askopenfilename(title="The goal a run is measured against",
-                                          filetypes=[("Markdown", "*.md"), ("All files", "*")])
-        if path:
-            self.task_entry.delete(0, "end")
-            self.task_entry.insert(0, path)
-
-    def _ok(self) -> None:
-        task = self.task_entry.get().strip()
-        prompt = self.prompt.get("1.0", "end").strip()
-        if not Path(task).is_file():
-            messagebox.showerror("Start a run", f"No goal at {task}.", parent=self)
-            return
-        if not prompt:
-            messagebox.showerror("Start a run", "A run needs a first prompt.", parent=self)
-            return
-        self.result = (task, prompt, max(1, int(self.rounds.get())),
-                       bool(self.unsupervised.get()))
-        self.destroy()
-
-    def _cancel(self) -> None:
-        self.result = None
-        self.destroy()
 
 
 if __name__ == "__main__":

@@ -1,97 +1,105 @@
-# Quick start: Pong in one run
+# Quick start: from a wish to a program, in your agent harness
 
-> Part of the [Spec Growth Engine](../README.md). The cockpit step by step, button by button: [MANUAL.md](MANUAL.md).
+> Part of the [Spec Growth Engine](../README.md). The skills and the cockpit step
+> by step: [MANUAL.md](MANUAL.md).
 
-One goal, one unsupervised run, a game to play. The pictures are from a real run
--- all four roles on DeepSeek, about half an hour; the roles must be set first
-([Models and keys](../README.md#models-and-keys)).
+You say what you want. The harness's agent grows a graph of specifications
+toward it -- a planner writes each spec, a coder each node's code, both as
+fresh subagents -- and after every round the engine's gate and an independent
+reviewer say what is missing. You are asked what only you may decide.
 
-**1. Lay the floor and write the goal.** In the cockpit, **Open > New
-Project...**: a directory, a name, the first container `game` in the Python/uv
-layout. Three of the four questions are answered -- nothing is kept, no network,
-and *the game is drawn and played with pygame* -- and with *An AGENT will build
-this* ticked, the goal is typed in a few lines.
+It needs [uv](https://docs.astral.sh/uv/) and Claude Code.
 
-![New Project: the floor](docs/quickstart/01-new-project.png)
+**1. Install the plugin, and start the harness** in an empty directory:
 
-![New Project: the goal](docs/quickstart/02-new-project-goal.png)
+```sh
+claude plugin install sge --marketplace grabow/spec-growth-engine
+mkdir ~/pong && cd ~/pong
+claude
+```
 
-**Lay the floor** writes the root, the container with its build manifest,
-`ARCHITECTURE.md` with the seven invariants, the agent's manuals -- and the goal,
-`GOAL.md`:
+**2. Say what you want built.**
+
+```text
+/sge:goal Pong on the desktop: one player with the mouse against a bot, first to 5 wins.
+```
+
+The agent asks what the wish leaves open -- the stack, what the player sees
+while the game runs, what happens after a win -- words the goal as lines a
+reviewer can check, and shows them to you. When you agree it lays the floor:
+the root, a container `game` with its build manifest, `ARCHITECTURE.md` with
+the invariants, the manuals (`AGENTS.md`, `ORCHESTRATOR.md`) and `GOAL.md`:
 
 ```markdown
-# Task
-
-Pong in Python: one player against a bot.
-
 ## What it must do
 
-- `uv run --project game pong` opens a window with two paddles and a ball: the player
-  moves the left paddle with the arrow keys (or W/S), the bot moves the right one.
-- The ball bounces off the top and bottom walls and off the paddles; when it passes a
-  paddle, the other side scores a point and the ball is served again from the centre.
-- The score is shown at the top. The first to 5 points wins: the window says who won,
-  Space starts a new match, Escape quits.
+- A Pong game on the desktop: one player steers with the mouse against a simple
+  bot. First to 5 points wins.
+- The score of both sides is shown while the game runs.
+- ...
 
 ## What must always be true
 
-- The game logic -- ball, paddles, bounces, scoring, the bot -- can be tested without
-  opening a window.
-- The bot can be beaten: its paddle is no faster than the player's.
-
-## Out of scope
-
-- No sound, no menus, no network play, no saved high scores.
+- The game starts with `uv run pong` from the build root and opens its window. A
+  test proves it by starting the real program that way -- with the real toolkit,
+  nothing replaced -- and confirming its window appears.
 ```
 
-(`GOAL.md` also gets the method's standard *Done means*.)
+(`GOAL.md` also gets the method's standard *Done means*.) The last line is not
+decoration: a green test suite over stand-ins once declared a game done that
+would not open.
 
-**2. Let it run on its own.** Tick **Delegation** -- the reviewer H' may then
-accept a breaking change once every consumer is migrated -- and start
-**Build > Start Run...** as *unsupervised*: what an agent would ask you, H'
-answers between rounds, and you review every answer afterwards.
+**3. Let it run.**
 
-![Delegation on](docs/quickstart/03-delegation.png)
+```text
+/sge:run
+```
 
-![Start Run, unsupervised](docs/quickstart/04-start-run.png)
+You see the rounds go by: the agent says what a node is for (`draft`,
+`revise`), a `planner` subagent writes the spec, the gate checks it, a `coder`
+subagent implements it (`code`), the tests run. When the agent thinks the work
+is done it asks the engine (`round`): the tests are recorded, the gate runs, and
+a `reviewer` subagent -- which has seen neither the work nor what the agent
+says about it -- checks `GOAL.md` statement by statement. Then the engine, not
+the agent, says how it ended -- for example:
 
-**3. Wait.** The run window shows what the agent does. This run grew three
-components -- `game.rules` (the game without a window), `game.bot` and
-`game.app` (the pygame window) -- and ended after one round, in 27 minutes:
-101 tests green, the gate passing, no gap against `GOAL.md`, nothing waiting for
-a decision.
+```text
+ROUND 1/5   claim=DONE  floor=green  gaps=1  -> resume: H' found 1 gap(s)
+gap       The score of both sides is shown -- no test exercises it
+NEXT -- the run is not over: ...
+```
 
-![The run, done](docs/quickstart/05-run-done.png)
+or
 
-![The cockpit after the run](docs/quickstart/06-guidance-done.png)
+```text
+RUN DONE after 2 round(s): the floor is green, H' found no gap, and nothing waits for H
+```
 
-**4. Play** -- from the project directory:
+**4. Decide what is yours.** A run that changed a promise another node relies
+on, or needs a decision above its nodes, does not decide it: it ends with that
+waiting, and `/sge:decide` puts it in front of you -- what would change, who is
+affected, what the reviewer recommends -- with Accept, Reject or Later.
+
+**5. Play** -- from the project directory:
 
 ```sh
-uv run --project game pong
+cd game && uv run pong
 ```
 
 ![Pong](docs/quickstart/07-pong.png)
 
-The same without the cockpit, from this directory:
+(The picture is from an earlier run of the same wish; yours will look like what
+your goal says.)
 
-```sh
-uv run python cli.py init ~/pong --id pong --container game \
-    --purpose "Pong in Python: one player against a bot." \
-    --invariant "Nothing is kept between runs." \
-    --invariant "The system never reaches the network while it runs." \
-    --invariant "The game is drawn and played with pygame." \
-    --does "\`uv run --project game pong\` opens a window with two paddles and a ball: the player moves the left paddle with the arrow keys (or W/S), the bot moves the right one." \
-    --does "The ball bounces off the top and bottom walls and off the paddles; when it passes a paddle, the other side scores a point and the ball is served again from the centre." \
-    --does "The score is shown at the top. The first to 5 points wins: the window says who won, Space starts a new match, Escape quits." \
-    --always "The game logic -- ball, paddles, bounces, scoring, the bot -- can be tested without opening a window." \
-    --always "The bot can be beaten: its paddle is no faster than the player's." \
-    --not-this "No sound, no menus, no network play, no saved high scores."
-uv run python cli.py delegate ~/pong on
-uv run python cli.py run ~/pong --unsupervised
-cd ~/pong && uv run --project game pong
-```
+**6. Grow it.** `/sge:extend` has the planner propose what the program could
+do next; you pick, the lines are appended to `GOAL.md`, and the next
+`/sge:run` builds the difference -- measured against the whole goal, the old
+statements included.
 
-A run is a real model run: another one grows a different graph, and it may end
-asking instead of done -- with what it needs from you in **Requests...**.
+To look at what was built: `/sge:show` opens the cockpit on the project -- the
+node graph, every spec, what waits for you.
+
+![The node graph](docs/manual/11-node-graph.png)
+
+A run is a real model run: another one grows a different graph, takes more or
+fewer rounds, and may end asking instead of done.

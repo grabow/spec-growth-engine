@@ -1,0 +1,12 @@
+#!/bin/sh
+# The engine (E), from wherever this plugin sits: every check a skill relies on
+# is this program's, never the model's. The engine is the cockpit directory
+# beside this one -- in a checkout and in an installed copy alike; SGE_ENGINE
+# overrides the location.
+HERE=$(cd "$(dirname "$0")" && pwd)
+ENGINE="${SGE_ENGINE:-$HERE/../cockpit}"
+[ -f "$ENGINE/cli.py" ] || { echo "sge: no engine at $ENGINE (set SGE_ENGINE)" >&2; exit 2; }
+# whoever reaches the engine through this command is the intent author: the
+# growth record names I, not H, as the author of its intents (engine/intents.py)
+export SGE_ACTOR="${SGE_ACTOR:-I}"
+exec uv run --quiet --project "$ENGINE" python "$ENGINE/cli.py" "$@"

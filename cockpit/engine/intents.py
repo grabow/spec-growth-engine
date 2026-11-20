@@ -11,9 +11,10 @@ cockpit -- ORCHESTRATOR.md "How the graph grows"); this is its record.
   { at, node, action: drafted | revised, author: I | H, by: <P's model>,
     intent: <the text as written>, gate: <the change set's gate> }
 
-`author` is who WROTE the intent, not who formalized it: an agent run marks
-itself through SGE_ACTOR (agent/codex_cli.py sets it for the roles it starts);
-without it, the author is H -- a person at a terminal or in the cockpit.
+`author` is who WROTE the intent, not who formalized it: an agent marks itself
+through SGE_ACTOR (the plugin's `sge` command sets it to I -- whoever calls the
+engine through it is the intent author); without it, the author is H -- a
+person at a terminal or in the cockpit.
 """
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""After a run: the chain's rule, and extending the goal (extend.py)."""
+"""When a goal is met: what it could become next (extend.py, `cli.py extend`)."""
 import json
 
 import pytest
@@ -8,39 +8,6 @@ from agent import planner
 from extend import Chosen
 
 
-# ---- the chain's rule --------------------------------------------------------
-
-def test_a_question_comes_before_a_met_goal():
-    """A graph resting on an unanswered question is not finished, however green."""
-    nxt = extend.after_run("done", pending=2)
-    assert (nxt.action, nxt.pending) == ("ask", 2)
-    assert "2 request(s)" in nxt.why
-
-
-def test_what_h_prime_decided_is_asked_about_too():
-    nxt = extend.after_run("done", review=3)
-    assert nxt.action == "ask" and "in your place" in nxt.why
-
-
-def test_a_met_goal_offers_to_grow():
-    assert extend.after_run("done").action == "extend"
-
-
-def test_asking_with_nothing_pending_still_offers_to_grow():
-    """The question was answered while the run ended: nothing to ask about."""
-    nxt = extend.after_run("asking", pending=0)
-    assert nxt.action == "extend"
-
-
-@pytest.mark.parametrize("outcome", ["error", "blocked", "stalled", "limit", "unchecked"])
-def test_a_run_that_did_not_finish_stops_the_chain(outcome):
-    nxt = extend.after_run(outcome)
-    assert nxt.action == "stop" and nxt.why
-
-
-def test_a_question_is_asked_even_when_the_run_failed():
-    """The failure is H's to read, but an open question is H's to answer first."""
-    assert extend.after_run("error", pending=1).action == "ask"
 
 
 # ---- what P gets to read -----------------------------------------------------

@@ -4,8 +4,6 @@ import sys
 
 
 def _fresh_appconfig(tmp_path, monkeypatch):
-    monkeypatch.delenv("SGE_SEMANTIC_MATCH", raising=False)
-    monkeypatch.delenv("SGE_DRAFT_GATE", raising=False)
     import appconfig
     importlib.reload(appconfig)
     monkeypatch.setattr(appconfig, "CONFIG_PATH", tmp_path / "cockpit.json")
@@ -16,12 +14,11 @@ def test_defaults_when_no_file(tmp_path, monkeypatch):
     ac = _fresh_appconfig(tmp_path, monkeypatch)
     cfg = ac.load()
     assert cfg["last_root"] == ""
-    assert cfg["draft_gate"] == 1
+    assert set(cfg) == {"last_root", "graph_view"}     # nothing about models or gates
 
 
 def test_which_model_plays_a_role_is_not_a_cockpit_setting(tmp_path, monkeypatch):
-    """cockpit/.env is the one place (agent/llm.py): a model stored here too
-    would silently overrule it -- an old cockpit.json's entry is ignored."""
+    """The cockpit calls no model: an old cockpit.json's entry is ignored."""
     ac = _fresh_appconfig(tmp_path, monkeypatch)
     assert not [k for k in ac._DEFAULTS if "model" in k or "cmd" in k]
     (tmp_path / "cockpit.json").write_text('{"planner_model": "old", "last_root": "/p"}',
@@ -35,8 +32,6 @@ def test_save_and_load_roundtrip(tmp_path, monkeypatch):
     ac.save({"last_root": "/p/proj"})
     cfg = ac.load()
     assert cfg["last_root"] == "/p/proj"
-    assert cfg["semantic_match"] is True  # default carried through save
-    assert cfg["draft_gate"] == 1         # default: D1
 
 
 def test_load_tolerates_garbage(tmp_path, monkeypatch):

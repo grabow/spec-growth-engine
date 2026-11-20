@@ -258,8 +258,8 @@ The local-only choice is deliberate; the CI consequence is the price.
 ## 6. The slice workflow
 
 > **Whose decision this is.** The workflow below is the INTENT AUTHOR's, role I
-> (GOVERNANCE.md §1): H typing in the cockpit, or an agent in an orchestrated
-> run -- the same job, either way. H grows the GOAL (the increments, the root,
+> (GOVERNANCE.md §1): the agent of a harness -- told node by node by H, or by
+> itself in a run -- the same job, either way. H grows the GOAL (the increments, the root,
 > the containers -- in an unsupervised run H' may authorise a change to the root
 > or a container that a decision request asked for, and H reviews it
 > afterwards); I grows the GRAPH below them to meet it; P formalizes one

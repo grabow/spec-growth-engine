@@ -232,51 +232,33 @@ def test_cli_prepare_says_why_h_prime_is_unavailable(graph_root, monkeypatch, ca
     assert "H' unavailable: the provider refused: Error code: 401" in capsys.readouterr().err
 
 
-def test_reviewer_turns_a_provider_error_into_unavailable(monkeypatch):
-    monkeypatch.setattr(reviewer, "_client", _refusing)
-    with pytest.raises(RuntimeError, match="provider refused"):
-        reviewer.brief_hard_change("report", "old", "new")
-
-
-# ---- the real model's failure modes, reproduced with a stub client -----------
+# ---- H' in-process: a stand-in that answers the question itself ---------------
 
 class _Resp:
-    """A chat completion as the openai client returns it, minimally."""
-    def __init__(self, arguments, finish_reason):
-        call = type("Call", (), {"function": type("F", (), {"arguments": arguments})()})()
-        msg = type("Msg", (), {"tool_calls": [call] if arguments is not None else None})()
-        self.choices = [type("Choice", (), {"message": msg, "finish_reason": finish_reason})()]
-
-
-def _refusing(*_):
-    """A client whose provider refuses, as OpenRouter does for a bad key (401)."""
-    import httpx
-    import openai
-
-    class Refusing:
-        class chat:
-            class completions:
-                @staticmethod
-                def create(**_):
-                    request = httpx.Request("POST", "https://example.invalid")
-                    raise openai.AuthenticationError(
-                        "User not found.", response=httpx.Response(401, request=request),
-                        body=None)
-    return Refusing
+    """An answer as a role writes it: the JSON text of its answer file (None for
+    a role that wrote nothing usable). `finish_reason` is kept for the tests that
+    were written against a provider; nothing reads it."""
+    def __init__(self, arguments, finish_reason="stop"):
+        self.arguments = arguments
 
 
 def _client_answering(*responses, requests=None):
-    """A client giving `responses` in order; each request's kwargs go to `requests`."""
+    """A role played in-process (agent/brief._call_tool takes an object with
+    `answer`): it gives `responses` in order; each question goes to `requests`,
+    shaped as {"messages": [{"content": prompt}], "tools": [tool]}."""
     answers = iter(responses)
 
     class Client:
-        class chat:
-            class completions:
-                @staticmethod
-                def create(**kw):
-                    if requests is not None:
-                        requests.append(kw)
-                    return next(answers)
+        @staticmethod
+        def answer(tool, prompt):
+            if requests is not None:
+                requests.append({"messages": [{"role": "user", "content": prompt}],
+                                 "tools": [tool]})
+            try:
+                data = json.loads(next(answers).arguments or "")
+            except ValueError:
+                return {}
+            return data if isinstance(data, dict) else {}
     return Client
 
 
@@ -284,37 +266,9 @@ _FULL = json.dumps({"recommendation": "accept", "confidence": 0.8, "summary": "s
                     "risks": [], "alternatives": []})
 
 
-def test_a_brief_is_asked_for_without_a_token_limit(monkeypatch):
-    """GLM-5.2's reasoning counts against max_tokens and varies per call: a fixed
-    900 lost the whole budget to it (902 reasoning tokens, no brief)."""
-    requests = []
-    monkeypatch.setattr(reviewer, "_client", lambda *_: _client_answering(
-        _Resp(_FULL, "tool_calls"), requests=requests))
-    assert reviewer.brief_hard_change("report", "old", "new")["recommendation"] == "accept"
-    [request] = requests
-    assert "max_tokens" not in request
-
-
-def test_a_cut_off_brief_is_unavailable_with_the_reason(monkeypatch):
-    """Cut off even at the model's own maximum: H' unavailable, said why --
-    not a silent None, and not asked again."""
-    requests = []
-    monkeypatch.setattr(reviewer, "_client", lambda *_: _client_answering(
-        _Resp('{"recommendation": "acc', "length"), requests=requests))
-    with pytest.raises(RuntimeError, match="cut off at the model's output limit"):
-        reviewer.brief_hard_change("report", "old", "new")
-    assert len(requests) == 1
-
-
 def test_a_complete_answer_without_a_brief_is_none(monkeypatch):
     monkeypatch.setattr(reviewer, "_client", lambda *_: _client_answering(_Resp(None, "stop")))
     assert reviewer.brief_hard_change("report", "old", "new") is None
-
-
-def test_tool_args_degrades_on_truncated_json():
-    from agent.llm import _tool_args
-    assert _tool_args(_Resp('{"verdict": "appr', "length")) == {}
-    assert _tool_args(_Resp("[1, 2]", "stop")) == {}
 
 
 @pytest.mark.parametrize("sent,items", [

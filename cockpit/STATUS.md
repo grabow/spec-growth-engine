@@ -14,20 +14,23 @@ _Re-entry / handoff document._
 
 ## What it is
 
-A guided desktop cockpit (Tk) over a deterministic spec engine. The engine
-authors **no intent** (it parses, indexes, assembles, validates); a planner agent
-drafts SPEC.md from intent, a coding agent implements, an optional reviewer (H')
-critiques the draft. ASCII-based; `.md` extensions stay but there is **no**
-markdown rendering (plain `tk.Text`).
+A deterministic spec engine, its CLI, and a desktop window (Tk) that shows a
+project. The engine authors **no intent** and calls **no model** (it parses,
+indexes, assembles, validates, records, and applies the rule of a run's
+rounds). The roles that need a model -- a planner drafts SPEC.md from an
+intent, a coder implements, a reviewer (H') judges the goal and briefs HARD
+changes -- are subagents of the agent harness a run is started in (the plugin, `../skills/`),
+each reached through a brief this engine writes. ASCII-based; `.md` extensions
+stay but there is **no** markdown rendering (plain `tk.Text`).
 
 ## Setup
 
 ```sh
 cd cockpit                   # from the repository root
 uv sync --group dev          # --group dev installs pytest
-uv run python app.py [SPEC_ROOT]     # default ./example
-uv run python goal_cockpit.py [PROJECT]   # a goal in prose, worked off in a chain
+uv run python app.py [SPEC_ROOT]     # the cockpit; default ./example
 uv run pytest -q             # the test count lives here, not in this file
+claude --plugin-dir ..               # in a project: /sge:goal, /sge:run, ...
 ```
 
 - **Python 3.12**, pinned via `.python-version`. The GUI needs Tk: uv's CPython
@@ -35,19 +38,14 @@ uv run pytest -q             # the test count lives here, not in this file
   `app._locate_bundled_tcl()` points it at the right place before importing
   tkinter. Without that, `uv run python app.py` fails with "Can't find a
   usable init.tcl" while the libraries sit right there.
-- Deps: `openai`, `python-dotenv`, `pyyaml`, `python-frontmatter`, `networkx`.
-- **One endpoint per role**, in `cockpit/.env` (git-ignored; agent/llm.py,
-  `.env.example`): `SGE_<ROLE>_BASE_URL`, `_API_KEY`, `_MODEL` for PLANNER,
-  REVIEWER, INTENT, CODER -- the same three lines for every role, nothing falls
-  back, no provider is built in -- and `_HARNESS` for I and C. P and H' are chat
-  calls; I and C run on the harness `codex-cli`, the Codex CLI (`codex exec`,
-  agent/codex_cli.py, role_agent.py), REQUIRED for them -- C also for the
-  cockpit's Codex button. The key reaches only the process that needs it,
-  never a command or a log. H' on P's model: the cockpit says the review is not
-  independent.
-- Non-secret settings in `cockpit.json` (git-ignored): last root,
-  semantic matching, the draft gate D0-D2 (key `draft_gate`), graph view state.
-  No model: which model plays a role is set in `.env` only.
+- Deps: `pyyaml`, `python-frontmatter`, `networkx`. No provider's client, no
+  `.env`: nothing here reaches a model.
+- **A brief per piece of work.** A command that needs P, C or H' writes a brief
+  to `<root>/.sge/briefs/` and stops with `ASK <role> <brief>` (exit code 3);
+  a fresh subagent of the harness answers it, and the same command, run again,
+  goes on (agent/brief.py). Which model plays a role is the harness's setting.
+- Non-secret settings in `cockpit.json` (git-ignored): last root, graph view
+  state. Nothing about models.
 
 ## Modules — CHECKED
 
@@ -56,8 +54,8 @@ engine/            deterministic, authors no intent
   parser.py        load SPEC.md + ARCHITECTURE.md; skip (and report) invalid YAML,
                    a SPEC.md with no id and a duplicate id -- none vanishes in silence
   gate.py          the commit gate: validate + drift; on a pass E clears what is at
-                   SOFT or below -- one place for `cli.py gate`, the hook and the
-                   cockpit's Validate > Gate (which also shows each pending change)
+                   SOFT or below -- one place for `cli.py gate`, the hook, a round
+                   and the cockpit's Validate > Gate (which shows each pending change)
   search.py        find words in GOAL.md, ARCHITECTURE.md and every SPEC.md (find), and
                    where a quote starts, across YAML line wraps (locate) -- for
                    Find in Specs and for opening a gap H' names
@@ -75,14 +73,13 @@ engine/            deterministic, authors no intent
   capability.py    capability registry: find, duplicates, claims (horizontal reuse axis)
   attribution.py   which test files exercise which node (per-node, not per build root)
   lifecycle.py     status lifecycle: make `verified` EARNED; evidence store; autonomy log
-  autonomy.py      the switches as code: the draft gate's D2 decision + revise loop
-                   (the declared-zone check), the delegation's scope and rule, and
-                   the delegation itself, on | off (planner and reviewer injected --
-                   the engine calls no model)
+  autonomy.py      the delegation as code: its scope, its rule, and the switch
+                   itself, on | off (the reviewer is injected -- the engine calls
+                   no model)
   intents.py       the growth record: every intent a node was grown from, in order,
                    with its author (I or H) -- `.sge/intents.jsonl`, `cli.py intents`
   iteration.py     the rounds of a run: I's DONE/BLOCKED, the rule -- stop, or
-                   resume with E's failures or the gaps H' names; what waits for H
+                   go back to work with E's failures or the gaps H' names; what waits for H
                    is counted apart from the gaps, and a BLOCKED over a green floor
                    where only that is left ends `asking` -- and the facts H' checks
                    the goal by (specs, tests, pending changes)
@@ -97,7 +94,7 @@ engine/            deterministic, authors no intent
                    and what changed, entry by entry (- before, + after), each part
                    under its own gate, HARD first; declared protected zones
                    (`protected: true`) become HARD on a breaking change
-  accepted.py      the accepted state (.sge/accepted.json) a headless change set is
+  accepted.py      the accepted state (.sge/accepted.json) a change set is
                    measured against: E accepts <= SOFT on a passing gate, H accepts
                    HARD; a pending HARD change blocks nothing but keeps its nodes
                    (and a broken contract's consumers) from `verified`; a REJECTED
@@ -113,55 +110,57 @@ engine/            deterministic, authors no intent
   decisions.py     decision requests: asking H for decisions above the asker
   inbox.py         H's inbox: list pending waivers/decisions and resolve them on disk
   index.py         generate project.index.json (graph + capabilities + edges + evidence)
-agent/
-  llm.py           what every model-backed role shares: client, call, parsing -- and
-                   one endpoint per role (URL, key, model); never logs a key
-  codex_cli.py     a role (I, C) as a `codex exec` agent on its own endpoint: an
-                   ad-hoc provider via -c, the key only in the child's environment
-  planner.py       role P: intent -> SPEC.md draft; revise_spec for an existing node
-  coder.py         role C: run the codex CLI at the build root, stream stdout
-  reviewer.py      role H': critique a draft (verdict / confidence / findings);
-                   brief a pending HARD change (recommendation, risks, alternatives);
-                   check a run's goal against GOAL.md (the gaps, WHAT not how)
-  semantic.py      reranker + judge for the capability registry (the planner's model)
-app.py             the Tk cockpit: the workbench -- a target node, Draft/Revise,
-                   the graph, the slider
-goal_cockpit.py    the Tk cockpit for a goal in prose: Start, and a CHAIN of runs.
-                   A question opens a window and the answer starts the next run;
-                   a met goal opens P's proposals for what could come next
-extend.py          after a run: the chain's rule (ask | extend | stop) and the
-                   GOAL.md an extension would write -- proposes, never decides
+agent/             the roles that need a model -- none is called from here
+  brief.py         how a role is reached: `_call_tool` returns its answer or raises
+                   Ask (a brief is written, the command stops, and is run again);
+                   an answer is found by the question it was given for, so it is
+                   never applied to a state it was not given for; `ask_text` for
+                   work that is asked once (C)
+  planner.py       role P: intent -> the fields of a SPEC.md (draft, revise,
+                   compact), cleaned before a spec is built from them; proposals
+                   for what a met goal could become next
+  coder.py         role C: the brief for implementing one node in its build root
+  reviewer.py      role H': check a run's goal against GOAL.md (the gaps, WHAT not
+                   how; what waits for H, apart from them); brief a pending HARD
+                   change (recommendation, risks, alternatives); answer a decision
+                   request in H's place (an unsupervised run)
+app.py             the Tk cockpit: a window on a project -- the node tree and
+                   graph, every spec (editable by hand), the gate's reports,
+                   Requests (H's decisions), the delegation switch, New Project.
+                   It starts no run and calls no model
 appconfig.py       persistent non-secret settings (cockpit.json)
-role_agent.py      start a role as a codex agent (`intent`, `coder`); --describe
-                   prints who plays which role, never a key
 groundwork.py      lay the floor of a NEW project: root, container + manifest from an
                    archetype, the invariants (four defaults + four questions), the
                    accepted state, the two manuals rendered for this project's paths,
                    and -- when a run is intended -- GOAL.md from the method's template
-                   (spec-growth-engine/GOAL.template.md) and three answers -- which P
-                   can expand into a fuller goal on request (suggest_goal; the person
-                   edits and confirms it, also later: Edit Goal). It records
+                   (spec-growth-engine/GOAL.template.md) and three answers. It records
                    the answers (.sge/groundwork.json), so like() lays the same floor
-                   in another directory. plan() shows, apply() writes; P only WORDS
-orchestrate.py     run I in rounds, in any project: a session, E's floor, the goal check by H', then stop
-                   or `codex exec resume` the same session with what is missing;
-                   --unsupervised has H' stand in for H between rounds (needs the
-                   delegation on); CoderWatch passes on what C is doing while I
-                   waits on it; blockers() says what a run still needs; a crash
-                   ends the run as `error`, with its reason and traceback in the
-                   record; check() is the goal check WITHOUT a run -- E's floor and
-                   H' against GOAL.md, no agent (done | gaps | asking | red | unchecked)
-runlog.py          one readable line per event of a run's stream -- rendered once,
-                   for the cockpit's Run window and the run's log (.sge/runs/NN.log)
-cli.py             headless gate: validate | drift | gate | init (lay a floor; --like OLD) |
-                   manuals (render them again) | run (an agent, in rounds) |
-                   check (E + H' against GOAL.md, no agent) | find (words in every spec,
-                   the goal and the architecture) | compact (P: the same spec
-                   in fewer words; refused if a provides name would go) | rename (a node and its
-                   subtree; every field naming it follows, the code stays) |
-                   pending (H's inbox: waivers, decisions, HARD changes, delegated) | prepare |
-                   decide | accept | reject | delegate | test | draft | revise | code | intents |
-                   duplicates | index | install-hook
+                   in another directory. plan() shows, apply() writes
+extend.py          when a goal is met: the facts P proposes from (the goal and every
+                   contract -- provides, invariants, acceptance criteria), P's
+                   proposals, and the GOAL.md an extension would write -- appended,
+                   never rewritten; proposes, never decides
+rounds.py          a run's rounds, for a harness that drives it: start() marks where
+                   H's review of a run begins; measure() the floor ONCE per state of
+                   the project's files (a stamp), so a replayed command finds what
+                   the first call measured; round_check() -- the stand-in (an
+                   unsupervised run), the goal check bound to that state, the rule,
+                   the round's lines and what I is told next; check() the goal check
+                   without a round (done | gaps | asking | red | unchecked);
+                   blockers() what a run still needs; after() H's homework at its end
+cli.py             every command: validate | drift | gate | init (lay a floor; --like OLD) |
+                   archetypes | roles (which model H asked the harness for, per
+                   role -- noted in the log) | manuals (render them again) | round (--start: ready?;
+                   --n: how a round ended) | check (E + H' against GOAL.md, no round) |
+                   find (words in every spec, the goal and the architecture) |
+                   compact (P: the same spec in fewer words; refused if a provides
+                   name would go) | rename (a node and its subtree; every field
+                   naming it follows, the code stays) | pending (H's inbox: waivers,
+                   decisions, HARD changes, delegated) | answer (H: a waiver, a
+                   decision request) | prepare | decide | accept | reject | delegate |
+                   test | draft | revise | code | intents | extend | duplicates |
+                   index | install-hook. main() turns a role's turn into
+                   `ASK <role> <brief>` and exit code 3
 layouts.py         per-container code-layout conventions (archetypes) and the build
                    manifest each one seeds -- one decision, two spellings, one source
 specfix.py         auto-repair the recurring SPEC.md YAML breakage (unquoted `word: word`)
@@ -171,55 +170,58 @@ testrun.py         run the project's tests at the build root -> test evidence
 ## Surface
 
 ```text
+Harness     the plugin (../plugin), in Claude Code:
+            /sge:goal     a wish -> the questions it leaves open -> the floor + GOAL.md
+            /sge:run      the intent author, in rounds; P, C, H' as subagents
+                          (planner= coder= reviewer= name a model for one)
+            /sge:decide   what waits for H, one at a time, and the answer recorded
+            /sge:extend   a met goal: P proposes, H picks, GOAL.md grows
+            /sge:check    does it meet GOAL.md, as it stands? no round, nothing changed
+            /sge:show     open the cockpit on the project
+            subagents     sge:planner · sge:coder · sge:reviewer -- each started with
+                          "Read <brief> and do what it says." and nothing else
 GUI menus   Open     Open · New Project... (lays the floor) · New Project Like... ·
                      Refresh Manuals · Reload
             Node     Show Tree · New Node · Rename Node... (the plan first; the
                      subtree and every edge follow, the code stays) · Delete Node
             Arch     Edit Arch · Save Arch
-            Spec     Load Spec · Save Spec · Compact Spec · Find in Specs...
-            Build    Build Context (a read-only preview) · Codex (builds the context
-                     itself, from the saved specs) · Codex Affected... (the node and
-                     whoever uses it, in order, then the tests and the gate) ·
-                     Run Tests · Edit Goal (GOAL.md)... ·
-                     Check Goal (GOAL.md) (E + H', no agent) · Start Run... (an agent
-                     writes the intent, in rounds) · Show Run Window
+            Spec     Load Spec · Save Spec · Find in Specs...
+            Build    Build Context (a read-only preview of what C gets) ·
+                     Run Tests · Edit Goal (GOAL.md)...
             Validate Requests... · Validate · Drift · Gate (both; on a pass E clears
                      SOFT, each shown with its diff) · Generate Index · Install Git Hook
             Registry Find Capability · Duplicates · Claim Capability
 GUI extras  Find in Specs (Cmd+Shift+F): words in every spec, the goal and the
-            architecture, a double-click opens the hit marked; Check Goal's gaps
-            say where they sit, a click opens the place
+            architecture, a double-click opens the hit marked
             Cmd+F (macOS) / Ctrl+F in every text -- the editor, Guidance, Edit Goal,
-            a run's window: every match marked and counted, Enter / Shift+Enter
-            step through, Esc closes (FindBox)
+            a report: every match marked and counted, Enter / Shift+Enter step
+            through, Esc closes (FindBox)
             Requests (n): H's inbox -- grant/reject waivers, accept/resolve/reject
-            decision requests, prepare/accept/reject pending HARD changes;
-            nodes awaiting H are amber in the graph
+            decision requests, accept/reject pending HARD changes (with H''s
+            brief, where `prepare` wrote one); nodes awaiting H are amber in the graph
             Target box: picking a node loads its SPEC.md (asks before an unsaved
-            spec in the editor goes) ·
-            Draft ⟶ / Revise → under the Intent box; Compact (the same spec in
-            fewer words, a draft; warns when a provides name went missing) and
-            Save under the editor, with the node Save writes to · P's note on a revise, shown
-            and kept in the growth record, never written into the spec ·
-            autonomy slider (D0..D2, the draft gate) ·
-            the delegation switch beside it (per project, on | off) · node graph window
-            (zoom, collapse, dependency edges) · Codex window with status bar
-            Run window: one line per round (claim, floor, gaps, what it asks H),
-            the cockpit re-reads the graph after every round, Draft, Revise,
-            Save and the slider are locked while it writes, and the end says
-            which outcome it was, and why; Close hides the window, Build > Show
-            Run Window brings it back
-CLI         uv run python cli.py {validate|drift|gate|pending|prepare|decide|test|duplicates|index|install-hook} [ROOT]
+            spec in the editor goes) · Save under the editor, with the node it
+            writes to (a hand edit: recorded as H's, a HARD one asks first) ·
+            the delegation switch (per project, on | off) · node graph window
+            (zoom, collapse, dependency edges)
+CLI         uv run python cli.py {validate|drift|gate|pending|test|duplicates|index|install-hook} [ROOT]
             uv run python cli.py accept ROOT ID... | --all [--by NAME]
             uv run python cli.py reject ROOT ID... --reason TEXT [--by NAME]
+            uv run python cli.py answer ROOT waiver|decision NODE grant|accept|resolved|reject
+                (H answers a waiver or a decision request without the window)
             uv run python cli.py delegate ROOT [on|off] [--by NAME]
-            uv run python cli.py check ROOT [--task FILE]   (E + H' against GOAL.md, no agent)
-            uv run python cli.py draft ROOT ID --parent P --kind K --intent TEXT
-            uv run python cli.py revise ROOT ID --change TEXT
-            uv run python cli.py code ROOT ID [--instruction TEXT]
-            uv run python cli.py code ROOT ID --affected   (the node and whoever uses it,
-                                in order; then the tests and the gate)
             uv run python cli.py intents ROOT [ID]
+            -- and the commands that ASK a role (exit code 3, then the same again):
+            uv run python cli.py draft ROOT ID --parent P --kind K --intent TEXT      (P)
+            uv run python cli.py revise ROOT ID --change TEXT                          (P)
+            uv run python cli.py compact ROOT ID [--force]                             (P)
+            uv run python cli.py extend ROOT [--must LINE... --always LINE...]         (P)
+            uv run python cli.py code ROOT ID [--instruction TEXT]                     (C)
+            uv run python cli.py code ROOT ID --affected   (no ASK: the order to code in)
+            uv run python cli.py prepare | decide [ROOT]                               (H')
+            uv run python cli.py check ROOT [--task FILE]                              (H')
+            uv run python cli.py round ROOT --start | --n N [--of M] [--unsupervised]
+                                           [--blocked WHY]                             (H')
 ```
 
 `gate` is the blocking one: it is what the installed pre-commit hook runs. Once a
@@ -227,9 +229,9 @@ project tracks an accepted state (`accept ROOT --all`), it is also the one check
 command that writes: a PASS accepts every change at SOFT or below. `pending` shows
 the HARD changes waiting with their impact, delegable scope, migration and the H' brief;
 `prepare` has H' write the briefs; `decide` (delegation on only) lets H' accept what is in
-scope and migrated -- the two commands that need an API key, never the gate;
-`accept` / `reject` are H deciding, confirming or overruling; `delegate` is H
-delegating; `test` records evidence headless.
+scope and migrated -- both through a brief a fresh reviewer answers, never the gate;
+`accept` / `reject` / `answer` are H deciding, confirming or overruling; `delegate` is H
+delegating; `test` records evidence.
 
 Both reports state what they looked at, not only what they found -- a silent
 pass is otherwise indistinguishable from a scan that never ran:
@@ -303,8 +305,18 @@ Both are deterministic and block regardless of the autonomy switches.
   request -- the deletion is the resolution, git history the audit.
 - Waivers have two states: anyone may REQUEST one (with a reason), only H
   GRANTS one (owner + expiry). The gate enforces the shape of both, but cannot
-  see who wrote `state: granted`: the planner downgrades anything it drafts to a
+  see who wrote `state: granted`: what the planner answers is downgraded to a
   request, while for a coding agent editing YAML directly it is the manual's rule.
+- The ROLES are separated by context, not by anything the engine can enforce:
+  P, C and H' are fresh subagents because the intent author starts them so. An
+  intent author that answers a brief itself, or tells a role more than "read
+  the brief", breaks the separation, and only the harness's transcript shows it.
+  Which MODEL plays a role is the harness's choice: where all four are one
+  model, they share its blind spots (AUTONOMY.md §3, "Limits").
+- A run's LOOP is not enforced either: the rule is applied when the intent
+  author asks (`round`). One that stops without asking ends nothing, and its
+  work is simply not judged. A hook of the harness that asks on its behalf when
+  it stops would close this; none is built.
 - There is deliberately no "not yet under spec" class: adopting a whole existing
   codebase is OUT OF SCOPE, because the contract would be written by reading the
   code and the gate would then compare the code to a restatement of itself.
@@ -316,7 +328,7 @@ Both are deterministic and block regardless of the autonomy switches.
 - What `implemented` MEANS for a node owning no code is still unanswered. It is
   allowed and says little; the parent-may-not-be-ahead-of-its-children rule
   (LIFECYCLE §5-) only stops it from saying something untrue.
-- The Requests-window tests run each GUI scenario in its own process
+- The cockpit's GUI tests run each scenario in its own process
   (tests/gui_scenarios.py). Driven in-process under pytest the cockpit hung in
   Tk's update() after a Grant, while the same steps pass as a plain script; the
   cause was not isolated. A decision taken in that window is H's by convention --
@@ -329,8 +341,8 @@ Both are deterministic and block regardless of the autonomy switches.
   evidence about the graph's SHAPE, never about whether the contracts are right.
 - Bare/workspace-alias TS imports are not resolved (only relative specifiers).
 - A node can be renamed (Node > Rename Node..., `cli.py rename`), not MOVED to
-  another parent. dependents_of is shown only inside a change set (Draft /
-  Revise / Save), not as a view of its own.
+  another parent. dependents_of is shown only inside a change set (`draft`,
+  `revise`, Save), not as a view of its own.
 - A HARD change is never BLOCKED, only held: it stays pending and keeps its nodes
   from `verified`. That is deliberate (an unattended agent must keep working), and
   it means a project that never looks at `pending` accumulates them.
@@ -348,43 +360,48 @@ Both are deterministic and block regardless of the autonomy switches.
 
 ## Autonomy
 
-Three switches, all built. The D2 decision lives in
-`engine/autonomy.py` (planner and reviewer injected), the cockpit only applies it.
-Its entire effect is that an approved draft saves without a click -- provided the
-engine classifies the change as SOFT or below (engine/changeset.py). A HARD
-change set (breaking a consumed or outward contract, a new container, a
-structure change, a root invariant, a waiver grant, or a declared protected node)
-always goes to H.
+Two switches, both built. The delegation (`delegate ROOT on`, then `decide`) lets
+H' accept the pending HARD changes H delegated: a breaking change to a consumed
+component contract that E found migrated. No statistics: it is H's act, bounded
+by zones, the migration check by E and the overrule by H (AUTONOMY.md §3). The
+run is an operating mode: an intent author working in rounds, on or
+unsupervised.
 
-Headless -- an agent writing SPEC.md files and running the gate -- the same
-classification runs against the ACCEPTED state (engine/accepted.py): E accepts
-what is SOFT or below on every passing gate, a HARD change stays pending until
-`accept`. This is the substrate the delegation builds on: 5c has H' prepare the
-pending HARD changes (built: engine/assist.py, the Requests window, `prepare`),
-and the delegation (built) lets H' accept the ones H delegated: `delegate ROOT
-on`, then `decide`. No statistics: it is H's act, bounded by zones, the migration
-check by E and the overrule by H (AUTONOMY.md §3).
+Whoever writes a spec -- P at an intent author's request, or a person in an
+editor -- the same classification runs against the ACCEPTED state
+(engine/accepted.py): E accepts what is SOFT or below on every passing gate, a
+HARD change stays pending until `accept`. 5c has H' prepare the pending HARD
+changes (engine/assist.py; `prepare`, shown by `pending` and the Requests
+window).
+
+There was a third switch, the draft gate D0-D2, for specs drafted in the
+cockpit. It went with drafting in the cockpit: a draft is P's, on disk, and
+measured by the gate.
 Canonical: [AUTONOMY.md](../spec-growth-engine/AUTONOMY.md), whose §4 is itself
 checked by `tests/test_docs_claims.py`.
 
 ## Projects, and runs on them
 
-A project lives in any directory. `New Project...` in the cockpit (or `cli.py
-init ROOT ...`) lays its floor there -- root, container, invariants, the accepted
-state, both manuals rendered for that directory, and GOAL.md when a run is
-intended -- and records the answers (`.sge/groundwork.json`). `New Project
-Like...` (`init NEW --like OLD`) lays the same floor elsewhere: a second attempt
-at a task is a new directory, not the first one reset. A run -- Start a run...,
-or `cli.py run ROOT` -- records itself in the project (`.sge/runs/NN.jsonl`,
-`.log`, `.roles`) and ends with the tests recorded, the delegated decisions made
-and the briefs prepared. When the templates change, Refresh Manuals (`cli.py
-manuals`) renders a project's copies again.
+A project lives in any directory. `/sge:goal` (or `cli.py init ROOT ...`, or
+`New Project...` in the cockpit) lays its floor there -- root, container,
+invariants, the accepted state, both manuals rendered for that directory, and
+GOAL.md when a run is intended -- and records the answers
+(`.sge/groundwork.json`). `init NEW --like OLD` lays the same floor elsewhere: a
+second attempt at a task is a new directory, not the first one reset. A run is
+started in the harness (`/sge:run`); what the engine keeps of it in the project
+is the audit log (`.sge/autonomy.jsonl`: every round, goal check and decision),
+the growth record (`.sge/intents.jsonl`), C's reports (`.sge/code/`) and, while
+it works, the briefs (`.sge/briefs/`). The stream of what the agent did is the
+harness's transcript. When the templates change, `cli.py manuals` renders a
+project's copies again.
 
-Runs 01-12 lived in `experiment/`, with their own scripts, tasks and protocol;
-they are archived outside this repository (run-NN.tar.gz). What they were for
-still holds for every run: the point is not whether the task gets finished. It
-is which blocks were RIGHT (the method works) and which were WRONG (an engine
-bug), and whether anything wrong reached a green gate.
+Runs 01-12 lived in `experiment/`, with their own scripts, tasks and protocol,
+on the engine's own orchestrator and one endpoint per role; they are archived
+outside this repository (run-NN.tar.gz), and the two papers describe that state
+(the tag `v1-paper` is its last). What they were for still holds for every run: the
+point is not whether the task gets finished. It is which blocks were RIGHT (the
+method works) and which were WRONG (an engine bug), and whether anything wrong
+reached a green gate.
 
 ## Open items (recommended order)
 
@@ -392,79 +409,50 @@ Each one is tagged with the layer it serves (README, SPEC-GROWTH-ENGINE 5):
 **layer 1** keeps spec and code from diverging -- deterministic, enforceable;
 **layer 2** is an agent-driven run, which uses layer 1 as its floor and its
 witness. The rule this tag exists for: build in layer 2 only what a run needs or
-what pays back into layer 1. Of the six findings the runs 05-10 produced, five
-were layer-1 defects.
+what pays back into layer 1.
 
 ```text
-1. [layer 1] FOLDER-RELATIVE GLOB HINT
+1. [layer 2] THE LOOP, ENFORCED. The rule of a round is applied when the intent
+   author asks. A hook of the harness (run `round` when the agent stops, and
+   refuse the stop while it says NEXT) would make the loop the harness's, not
+   the manual's. Not built; the plugin's `run` skill is all that makes it ask.
+
+2. [layer 2] ANOTHER MODEL FOR H', GUARANTEED. The reviewer's definition asks
+   for one (`model: opus`, agents/reviewer.md), which is another model
+   only while the harness runs on something else. Nothing compares the two.
+   Claude Code honours the field for a plugin's agent: with the session on
+   Fable, the reviewer's messages came from Opus (checked once, on a trivial
+   brief; a full goal check on it has not been run).
+
+3. [layer 2] A SECOND HARNESS. The plugin is Claude Code's. The engine's side
+   (ASK, exit code 3, the same command again) is harness-neutral, and the
+   manuals describe it that way; a Codex or Gemini front end is skills and
+   three agent definitions, not engine work.
+
+4. [layer 1] FOLDER-RELATIVE GLOB HINT
    When a `code` glob matches nothing but WOULD match files if read relative to
    its own SPEC.md folder, say so. Catches the documented stumbling block
    (CONCEPT §7a) mechanically instead of as an orphan report pointing the wrong way.
 
-2. [layer 1] DELEGATION GROUNDWORK
-   (a) change-set + consumer impact: BUILT (engine/changeset.py).
-   Headless HARD tracking against an accepted state: BUILT (engine/accepted.py).
-   (b) declared zones: BUILT (`protected: true`, engine/changeset.py + engine/
-   autonomy.py). Run 03's auto-accepted svc.cli change is the case that forced it.
-   (c) assisted-HARD: BUILT (engine/assist.py) -- H' briefs, H decides.
-   Delegation: BUILT -- H's act, not a measured grant: delegable_scope, the migration
-   check by E (engine/migration.py), `cli.py decide`, the overrule by H.
-   Run 04 exercised it (increment 3): two acceptances by H', svc.cli kept in
-   its zone, and a false "not migrated" that was fixed (4bcf83f).
-   Run: BUILT as an operating mode -- Start a run..., or `cli.py run ROOT`: the
-   intent author I is an agent that asks P (draft/revise) and C (code), each
-   with its own endpoint (cockpit/.env). I and C run as `codex exec`. Run 07
-   carried increment 3 end to end: 8 revises, 3 codes, a green suite, and no
-   file_change event in the whole stream -- I wrote no spec and no code itself.
-   H' accepted four nodes under the delegation and left the protected one for H.
+5. [layer 1] tsconfig path-alias resolution, for workspace imports (@...).
 
-3. [layer 2] ITERATION: BUILT (orchestrate.py, engine/iteration.py), and startable
-   from the cockpit (Build > Start Run..., app.Cockpit.start_run): it says what a
-   run still needs before it begins, shows one line per round, and locks Draft and
-   Revise while an agent writes the same files. A run goes in
-   rounds: after each session of I, E checks the floor (test, gate) and, on a
-   green floor, H' the goal (GOAL.md against the specs and the tests); the rule
-   resumes the same session (`codex exec resume`) with what is missing, or
-   stops: done | asking | blocked | stalled | error | unchecked | limit
-   (MAX_ROUNDS, default 5). `asking` is a green floor where nothing is missing
-   but what waits for H: an open decision request, or what H' names as resting
-   on a decision only H may make -- counted apart from the gaps, so it is never
-   sent back to I (run 11 was, for a root it could not move). A BLOCKED is
-   measured too, and ends `asking` when that is all it was (run 12).
-   UNSUPERVISED (run: off | on | unsupervised): between rounds H' answers the
-   decision requests in H's place and decides what the delegation lets it
-   (engine/unsupervised.py); every answer is an ADR that waits for H's review.
-   Not yet run on a real task. The slice loop INSIDE a session is the manual's ("How the graph
-   grows"); the rounds catch the stop between. Run 07 ended `done` in one
-   round; run 05 ended `blocked` -- the intent author reported an engine bug
-   it could not work around honestly, which is what the outcome is for.
-
-4. [layer 1] tsconfig path-alias resolution, for workspace imports (@...).
-
-5. [layer 2] WHAT A RUN PROMISED, since you last looked. A new node's contract is a
+6. [layer 2] WHAT A RUN PROMISED, since you last looked. A new node's contract is a
    SOFT change, so E clears it on the first green gate and H never has to read
    it: run 09 added 447 lines of promises that way. The gate levels measure
    BREAKAGE, and what was never promised cannot break. A digest -- new nodes,
    new `provides` -- would make the volume visible without blocking a run.
 
-6. [layer 2] WHAT H' COULD NOT CHECK. The goal check reports gaps; it does not
+7. [layer 2] WHAT H' COULD NOT CHECK. The goal check reports gaps; it does not
    report which sentence of "Done means" it could not judge from specs and
    tests. That number is a measure of the task's quality, produced by the work
    itself, and GOAL.md is the one document nothing verifies (3.12).
 
-7. [layer 1] A FLOOR WORTH READING. `bootstrap_root` writes "- TODO" where the
-   invariants go. The four that both experiments used were near-identical, so
-   they are a default, not a discovery -- seed them as real sentences (easier
-   to delete than to invent), and warn while a TODO line is still in there.
+8. [layer 2] THE COCKPIT FOLLOWS THE FILES. It shows what was there at the last
+   Reload. Beside a run it should notice a round by itself.
 
-8. [layer 2] GOAL.md -> a drafted floor, by a model. Considered and NOT built: it
-   would need a new role with its own endpoint and a second exception to
-   GOVERNANCE 6 (agents author no intent), to save about six lines that a
-   person edits in ten minutes -- and it would automate the part where a
-   model's guess is least checkable. The questions it would ask, a run already
-   asks better: run 09 raised two, run 10 five, each after hitting the need.
-   Reopen only if a bare-floor run raises so many that the up-front version
-   would clearly have been cheaper.
+9. [layer 2] A GOAL THAT TAKES SOMETHING BACK. An extension is appended; a line
+   it contradicts ("no sound") stays until H edits GOAL.md by hand. /sge:extend
+   says so when it sees one; nothing checks it.
 ```
 
 ## History

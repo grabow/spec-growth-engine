@@ -1,22 +1,26 @@
-# Spec Growth Engine - Cockpit
+# Spec Growth Engine - the engine, its CLI, and the cockpit
 
-The cockpit is the runnable tool for the Spec Growth Engine method. It provides
-a guided desktop UI and CLI over deterministic checks for SPEC.md graphs. The
-method itself lives in `../spec-growth-engine/`.
+This directory is the runnable part of the Spec Growth Engine method: the
+**engine** (deterministic checks over a graph of SPEC.md files), its **CLI**,
+and the **cockpit** -- a desktop window that shows a project and is where you
+decide what is yours. The method itself lives in `../spec-growth-engine/`.
 
-There are two applications over the same engine:
+The work -- writing specs, writing code, judging the result -- is not done here.
+It is done in the **agent harness you already use** (Claude Code, with the
+plugin at the repository's root): its agent is the intent author, and the planner, the
+coder and the reviewer are fresh subagents it starts, each with a brief this
+engine wrote. The engine calls no model and holds no key.
 
 ```text
-app.py           the cockpit, a workbench: you write each node's intent and grow
-                 the graph by hand
-goal_cockpit.py  the goal cockpit: you write the goal (GOAL.md), press Start, and
-                 an agent builds it in a chain of runs -- see GOAL-COCKPIT.md
+../skills/   the harness side: /sge:goal  /sge:run  /sge:decide  /sge:extend
+                               /sge:check  /sge:show, and the three subagents
+cli.py       the engine side: every check, every record, every brief
+app.py       the cockpit: tree, graph, specs, Requests -- it starts no run
 ```
 
-**New here? Start with [MANUAL.md](MANUAL.md)** -- the cockpit step by step, with
-screenshots: a small program built from nothing, one button at a time, and every
-menu item and button explained. This README is the full reference behind it.
-The goal cockpit has its own page: [GOAL-COCKPIT.md](GOAL-COCKPIT.md).
+**New here? Start with [QUICKSTART.md](QUICKSTART.md)** -- a project from a wish
+to a game you can play -- and then [MANUAL.md](MANUAL.md): the skills and the
+cockpit, step by step. This README is the reference behind both.
 
 ASCII-based; `.md` file extensions are kept, but no markdown rendering is used
 (plain `tk.Text`).
@@ -24,7 +28,7 @@ ASCII-based; `.md` file extensions are kept, but no markdown rendering is used
 ## Layout
 
 ```
-engine/    deterministic tool core (authors NO intent)
+engine/    deterministic tool core (authors NO intent, calls NO model)
   parser.py    load SPEC.md nodes + ARCHITECTURE.md
   graph.py     ownership tree (parent) + dependency DAG (depends_on) + Spine
   context.py   Context(N): ARCHITECTURE + Spine + node + dep-contracts + own code
@@ -33,25 +37,29 @@ engine/    deterministic tool core (authors NO intent)
   drift.py     drift gate: code edges vs declared depends_on (no silent drift)
   lifecycle.py status lifecycle: `verified` requires test evidence (no fake completion)
   changeset.py change set: the gate a SPEC.md change falls under + consumer impact
-  accepted.py  the accepted state a headless change set is measured against
-  assist.py    assisted HARD: H' briefs a pending HARD change, H decides, log keeps score
-  autonomy.py  the switches as code: the D2 decision, the delegation and its rule
+  accepted.py  the accepted state a change set is measured against
+  assist.py    assisted HARD: H' briefs a pending HARD change, H decides, the log keeps it
+  autonomy.py  the delegation as code: its scope and its rule
+  iteration.py the rule of a run's rounds: stop, or go back to work
+  unsupervised.py  H' in H's place between rounds: requests answered, each an ADR
   index.py     generate project.index.json (graph + capabilities + edges + evidence)
   capability.py  registry view + search + duplicate detector + claims (reuse axis)
   nodes.py     node CRUD: create / delete SPEC.md, sync parent.children
-agent/     AI roles (separate from the engine), one model setting per role
-  llm.py       shared LLM plumbing + one endpoint per role (URL, key, model)
-  codex_cli.py I and C as `codex exec` agents on their own endpoints
-  semantic.py  optional re-ranker + duplicate judge on the planner's model (injected)
-  reviewer.py  role H': advisory review of a Draft at the SOFT gate (D1), the
-               brief of a HARD change, and a run's goal check (the model: SGE_REVIEWER_*)
-  planner.py   role P: intent -> SPEC.md draft (Draft) AND spec + change -> revised
-               spec preserving untouched fields + status (Revise); human-reviewed
-  coder.py     role C: shells out to a coding-agent CLI on the context bundle
-app.py     Tk cockpit: target picker + intent input + guidance + view/editor
-goal_cockpit.py  Tk goal cockpit: a goal in prose, Start, and a chain of runs
-extend.py  after a run: the chain's rule (ask | extend | stop) + growing GOAL.md
-cli.py     headless blocking gate (validate/drift/gate) + git pre-commit installer
+agent/     the roles that need a model -- what each is asked, and what is done
+           with its answer. None of them is called from here.
+  brief.py     how a role is reached: a brief for a fresh agent of the harness,
+               and the same command again once it has answered (ASK)
+  planner.py   role P: intent -> the fields of a SPEC.md (draft, revise, compact),
+               cleaned before a spec is written; proposals for a met goal
+  reviewer.py  role H': the goal check, the brief of a HARD change, answers in
+               H's place (an unsupervised run)
+  coder.py     role C: the brief for implementing one node in its build root
+rounds.py  a run's rounds: the floor measured once per state, the goal check,
+           the rule applied -- what `cli.py round` and `check` do
+cli.py     every command: the gate, the records, the roles' briefs
+app.py     Tk cockpit: target picker + guidance + view/editor + Requests
+groundwork.py  a project's floor: root, container, invariants, manuals, GOAL.md
+extend.py  when a goal is met: what it could become next, appended to GOAL.md
 layouts.py per-container code-layout conventions + build manifests (seeded per container)
 specfix.py auto-repair the recurring SPEC.md YAML breakage on save
 example/   a tiny demo spec graph (checkout / payment / data)
@@ -60,157 +68,107 @@ example/   a tiny demo spec graph (checkout / payment / data)
 ## Run
 
 Python 3.12 (pinned via `.python-version`) and [uv](https://docs.astral.sh/uv/).
-For the coder C and for agent runs also the **Codex CLI**
-([github.com/openai/codex](https://github.com/openai/codex), the `codex`
-command: `npm install -g @openai/codex`; a version that knows
-`--ignore-user-config` -- 0.155 does) -- see
-[Models, endpoints and keys](#models-endpoints-and-keys-cockpitenv).
+For a run: an agent harness that can start subagents -- Claude Code, with the
+plugin.
 
 ```sh
 git clone https://github.com/grabow/spec-growth-engine.git
 cd spec-growth-engine/cockpit
 uv sync --group dev   # --group dev installs pytest; without it the tests cannot run
-uv run python app.py            # uses ./example
+uv run python app.py            # the cockpit, on ./example
 uv run python app.py /path/to/your/spec/root
-uv run python goal_cockpit.py /path/to/project   # the goal cockpit
 ```
 
-## Eighteen ways to run a project, and when each one asks you
+and, in the project you want built:
 
-Two choices, and they are independent. **How the floor is laid**: through the
-`New Project...` dialog, which asks, or bare -- a root and a thin
-`ARCHITECTURE.md` you fill in yourself. **Who works, and who clears what**: the
-three switches -- the draft gate D0-D2, the delegation, and the run (off, on or
-unsupervised), which is what hands the AUTHORSHIP of intent to an agent. Every
-floor combines with every setting it can have, so here they are, all of them,
-with the one thing that actually differs day to day -- when you are asked, and
-whether it is BEFORE the tool acts or AFTER it has.
+```sh
+claude --plugin-dir /path/to/spec-growth-engine     # then /sge:goal, /sge:run
+```
+
+That is the plugin from this checkout. Installed from the marketplace
+([`../PLUGIN.md`](../PLUGIN.md)) it is a copy of the whole repository, engine
+included. Either way it finds this directory next to its `bin/`
+(`../cockpit`); `SGE_ENGINE=/path/to/cockpit` points it elsewhere.
+
+## Five ways to work on a project, and when each one asks you
+
+Two choices, and they are independent. **How the floor is laid**: guided --
+`/sge:goal`, or the cockpit's `New Project...`, which ask -- or bare: a root and
+a thin `ARCHITECTURE.md` you fill in yourself. **Who works, and who decides
+what**: by hand, step by step, or in a run -- and for a run the two switches,
+the delegation and whether it is unsupervised. Every floor combines with every
+way of working, so here they are, with the one thing that actually differs day
+to day -- when you are asked, and whether it is BEFORE the tool acts or AFTER it
+has.
 
 ```text
-floor   draft gate  delegation  run           you are asked ...                     and it needs
-------  ----------  ----------  ------------  ------------------------------------  ----------------------
-guided  D0          off         off           BEFORE every save: you press it.      P, for Draft
-                                              Every HARD change waits for you.
-guided  D0          on          off           same as with the delegation off --    P, for Draft
-                                              every HARD change asks you when it
-                                              is saved, so H' has nothing left to
-                                              accept. The delegation works in a
-                                              run (see below).
-guided  D1          off         off           BEFORE every save, with what H'       P, H'
-                                              found in front of it. Every HARD
-                                              change waits for you.
-guided  D1          on          off           same as with the delegation off --    P, H'
-                                              every HARD change asks you when it
-                                              is saved, so H' has nothing left to
-                                              accept. The delegation works in a
-                                              run (see below).
-guided  D2          off         off           AFTER a SOFT draft saved itself (the  P, H'
-                                              log, the change set) -- and BEFORE a
-                                              HARD one, which escalates and waits
-                                              for you.
-guided  D2          on          off           same as with the delegation off --    P, H'
-                                              every HARD change asks you when it
-                                              is saved, so H' has nothing left to
-                                              accept. The delegation works in a
-                                              run (see below).
-guided  -           off         on            AFTER each round: its decision        all four roles
-                                              requests and its HARD changes, in
-                                              Requests. NEVER before it acts -- a
-                                              run is unattended by definition.
-guided  -           on          on            as above, and AFTER H' accepted a     all four roles
-                                              migrated breaking change: confirm or
-                                              overrule. Still NEVER before it
-                                              acts.
-guided  -           on          unsupervised  AFTER the run, never during it: what  all four roles; the
-                                              H' decided in your place -- the       delegation on
-                                              requests it answered (as ADRs), the
-                                              HARD changes it accepted -- to keep
-                                              or take back. Yours still: GOAL.md,
-                                              the zones you declared.
-bare    D0          off         off           as above                              P + the invariants are
-                                                                                    yours
-bare    D0          on          off           as above                              P + the invariants
-bare    D1          off         off           as above                              P, H' + the invariants
-bare    D1          on          off           as above                              P, H' + the invariants
-bare    D2          off         off           as above                              P, H' + the invariants
-bare    D2          on          off           as above                              P, H' + the invariants
-bare    -           off         on            as above                              all four + the
-                                                                                    invariants, GOAL.md and
-                                                                                    the manuals (`cli.py
-                                                                                    init --does ...`)
-bare    -           on          on            as above                              as above
-bare    -           on          unsupervised  as above                              as above, and the
-                                                                                    delegation on
+way of working           delegation  you are asked ...                     and it needs
+-----------------------  ----------  ------------------------------------  ----------------------
+by hand                  -           BEFORE a HARD change is saved         nothing: no agent, no
+                                     (Save in the cockpit); never about a  model. You write the
+                                     SOFT one -- the gate clears it.       specs, the gate checks.
+step by step             off         BEFORE each step: you say which node  a harness; P and C as
+                                     and what for, the agent asks P and    its subagents
+                                     C. A HARD change waits for you.
+a run                    off         AFTER the run: its decision requests  a harness; P, C and H'
+                                     and its HARD changes (/sge:decide).   as its subagents;
+                                     NEVER before it acts -- a run is      GOAL.md and the manuals
+                                     unattended by definition.
+a run                    on          as above, and AFTER H' accepted a     as above
+                                     migrated breaking change: confirm or
+                                     overrule. Still NEVER before it acts.
+a run, unsupervised      on          AFTER the run, never during it: what  as above; the
+                                     H' decided in your place -- the       delegation on
+                                     requests it answered (as ADRs), the
+                                     HARD changes it accepted -- to keep
+                                     or take back. Yours still: GOAL.md,
+                                     the zones you declared.
 ```
 
-**What D0, D1 and D2 mean.** In one sentence: **the slider decides who clears a
-spec draft -- you alone, you with a second opinion, or, for a small (SOFT)
-change, H' itself.**
+SOFT means the change adds something and breaks nothing -- a new component, a
+new operation, a new criterion. HARD means it changes something others already
+rely on, or something above a node, such as a container.
 
-In more words: you write what a node is for -- the intent -- and the planner P (a language model, set in `cockpit/.env`; the **Draft ⟶** button
-asks it) turns it into a SPEC.md: a draft. The draft gate says who looks at that
-draft before it is saved. (SOFT means the change adds something and breaks
-nothing -- a new component, a new operation, a new criterion. HARD means it
-changes something others already rely on, or something above a node, such as a
-container.)
+**By hand needs nothing.** Write the SPEC.md files yourself, in an editor or in
+the cockpit, and the whole first layer works -- the gate, drift, test evidence,
+the change set, the accepted state, a `verified` that has to be earned. No
+agent, no model, no key. What the "needs" column names is what the HELP costs;
+the engine itself costs nothing.
+
+**Who clears a change.** Wherever a spec comes from, it is measured the same:
 
 ```text
-D0  you alone        You read the draft and press Save, or you don't. Nobody
-                     else looks at it.
-D1  you, with a      Before you decide, H' -- a second model, the reviewer --
-    second opinion   reads the draft and lists what it finds: a contract that
-    (the default)    says HOW instead of WHAT, a criterion no test could check,
-                     a capability that already exists elsewhere. You still
-                     press Save yourself.
-D2  H' saves the     H' may save the draft by itself, but only a SOFT one it
-    small things     is sure of. If it wants changes, P revises the draft (at
-                     most twice) first. Everything else comes to you, as at
-                     D1: a HARD change, a protected node, a draft H' rejects or
-                     is unsure about.
+a SOFT change   E, on a passing gate
+a HARD change   you -- or, with the delegation on, H' for ONE narrow kind: a
+                breaking change to a consumed component contract that E found
+                migrated; you confirm or overrule it afterwards
 ```
 
-Start with D1. Choose D0 when you want to judge every draft alone, D2 once
-H''s findings have proved right on small changes. Whatever you choose, every
-saved spec goes through the same deterministic gate -- the slider decides who
-reads the draft, never what the gate lets through.
+**The floor does not change how a switch behaves** -- it changes what exists when
+you start. A guided floor arrives with the container, its build manifest, the
+invariants you answered for, the accepted state, the two manuals and the goal; a
+bare one is a root and `- TODO`, and everything a switch measures against is
+yours to write first. For a run that matters most: it needs GOAL.md and the
+manuals, and on a bare floor nobody has written them (`cli.py init --does ...`
+writes them; `cli.py round --start` says what is missing).
 
-The slider applies only to drafts P wrote. A spec you write yourself, in the
-editor, is saved like D0 -- you decide, and the gate checks it.
-
-**Why the delegation does nothing without a run.** In the cockpit a HARD change
-always asks you before it is saved -- at D0, D1 and D2 alike -- so nothing is
-left waiting that H' could accept. The delegation matters when someone ELSE
-changes the specs: an agent, in a run. (Or a spec edited outside the cockpit --
-then `cli.py decide` lets H' take its share.)
-
-**Who clears a change, and where.** It is tempting to read the switches as one
-ladder -- if H' may accept a HARD change, surely it may accept a SOFT one, so the
-delegation should imply D2. It does not, because the two switches act on
-different changes in different places:
+**The switches are not one ladder**, which is why the table says what each does and not which is higher:
 
 ```text
-                in the cockpit (you draft)            in a run (an agent writes)
---------------  ------------------------------------  ------------------------------------
-a SOFT change   the slider: D0 you, D1 you after H'   E, on a passing gate -- wherever
-                reviewed it, D2 H'                    the slider stands
-a HARD change   you, always, when you save            you -- or, with the delegation on,
-                                                      H' for ONE narrow kind: a breaking
-                                                      change to a consumed component
-                                                      contract that E found migrated
+delegation  on | off, per project: who accepts a pending HARD change. When on,
+            H' may, inside its scope, once E finds the consumers migrated. Set
+            with `cli.py delegate ROOT on` or the switch in the cockpit.
+run         on | unsupervised, and not a level at all: an operating mode. What
+            is delegated is the AUTHORSHIP of intent, not a gate -- and H holds
+            the boundaries either way. On, what is above a node waits for you
+            and the run ends `asking`; unsupervised, H' answers it between
+            rounds in your place, and you review every answer after the run.
+            Unsupervised needs the delegation on -- which is why the table has
+            no row for it with the delegation off.
 ```
 
-In a run, SOFT changes are cleared anyway -- by E, not by D2. In the cockpit the
-delegation has nothing to act on. And the slider plays no part in a run, on or
-unsupervised: the agent drafts through the command line, which no slider
-reaches. What H' judges differs too: at D1 and D2 the QUALITY of a draft (what,
-not how; testable criteria; reuse), under the delegation whether a broken
-promise has been MIGRATED.
-
-**Asked before in the cockpit, after in a run.** In the cockpit you are asked
-first: Save asks before a HARD change is written, and D1/D2 review a draft
-before it is saved -- all of it before any code. A run is unattended, so it
-cannot ask at the moment a question comes up; it goes on credit, and you decide
-at the end:
+**Asked after, in a run.** A run is unattended, so it cannot ask at the moment a
+question comes up; it goes on credit, and you decide at the end:
 
 ```text
                 asked before the code            asked after it (a run)
@@ -223,131 +181,98 @@ you have to be  there, during the run            there at the end
 ```
 
 A run that asks early is not offered, on purpose: it would make you the run's
-clock, and that is what working in the cockpit already is. What you want decided
+clock, and that is what working step by step already is. What you want decided
 before any code, decide before the run -- in GOAL.md, or as an invariant or ADR
 in ARCHITECTURE.md (AUTONOMY.md, "Asked after, not before").
 
-**And a row the table cannot show, because it needs nothing:** write the SPEC.md
-files yourself, in an editor or with Load Spec, and the whole first layer still
-works -- the gate, drift, test evidence, the change set, the accepted state, a
-`verified` that has to be earned. No key, no endpoint, no model. What the "needs"
-column names is what the HELP costs; the engine itself costs nothing.
-
-**The floor does not change how a switch behaves** -- it changes what exists when
-you start. A guided floor arrives with the container, its build manifest, the
-invariants you answered for, the accepted state and the two manuals; a bare one
-is a root and `- TODO`, and everything a switch measures against is yours to write
-first. For a run that matters most: it needs GOAL.md and the manuals, and on a
-bare floor nobody has written them.
-
-**The switches are not one ladder**, which is why the column says what each does and not which is higher:
-
-```text
-D0-D2       the SLIDER: who clears a DRAFT -- you, you after H' reviewed it, or
-            H' itself for a SOFT one. A draft is not on disk yet, so D2 is the
-            ceiling.
-delegation  on | off, per project, on top of whatever the slider says: who
-            accepts a pending HARD change. When on, H' may, inside its scope,
-            once E finds the consumers migrated. Set with `cli.py delegate ROOT
-            on` or the switch beside the slider.
-run         off | on | unsupervised, and not a level at all: an operating
-            mode. What is delegated is the AUTHORSHIP of intent, not a gate --
-            and H holds the boundaries either way. On, what is above a node
-            waits for you and the run ends `asking`; unsupervised, H' answers it
-            between rounds in your place, and you review every answer after the
-            run. Unsupervised needs the delegation on -- which is why the table
-            has no row for it with the delegation off.
-```
-
-So the draft gate only matters while you draft in the cockpit: a run drafts
-through `cli.py draft`, which no slider reaches -- there E accepts what is SOFT
-on a passing gate, which is why a run's rows say `-`. The delegation matters
-wherever a pending HARD change waits, in a run as much as at your desk.
+(There was a third switch, a slider in this window: the draft gate D0-D2, for
+specs drafted here. Specs are drafted by P in the harness now, and measured by
+the gate like every other change.)
 
 The switches themselves, with their limits, are in
 [../spec-growth-engine/AUTONOMY.md](../spec-growth-engine/AUTONOMY.md).
 
-### Starting a run
+### A run
 
-`Build > Start Run...`. The dialog asks for four things -- the goal (`GOAL.md`
-by default), how many rounds it may take, whether the run is on or
-unsupervised (offered only while the delegation is on), and the first prompt,
-which is filled in and rarely worth changing: it says to read `ORCHESTRATOR.md`, that the task
-is in `GOAL.md`, and how to end. What the task IS belongs in `GOAL.md`, which is
-what H' checks the result against; a prompt that repeats it sets a second goal
-nobody measures.
-
-Before it starts, the dialog says what is missing -- the goal, the two manuals,
-an endpoint for one of the four roles, `codex` on PATH -- and stays shut while
-anything is (`orchestrate.blockers`). A run that begins without them fails
-slowly, and the failure reads like the agent's.
+`/sge:run [N] [unsupervised]` in the harness, in the project's directory. The
+agent reads `ORCHESTRATOR.md` and `GOAL.md` and is the intent author; what the
+engine contributes is three things.
 
 ```text
-while it runs   one line per event in the Run window, the same the log shows
-                (`runlog.py`) -- and while C implements a node, which can take
-                minutes, its latest line every few seconds (`C <node> ...`), so a
-                working run does not look like a stalled one; after every round
-                the cockpit re-reads the graph, so the tree and the Requests
-                count follow along
-                Close only HIDES the window -- the run goes on, and
-                Build > Show Run Window brings it back, during the run and
-                after it (a new run replaces it); the same lines are in
-                .sge/runs/NN.log, for `tail -f`
-                Draft, Revise and Save are OFF: an agent is writing those
-                files. The slider is greyed out too, "(a run drafts without
-                it)": a run's drafts never pass it, and a change you can
-                not see take effect should not be settable
-when it ends    the outcome in plain words -- done | asking | blocked | stalled |
-                limit | unchecked | error -- and why, and for `asking`, the
-                Requests window opens, because that is where the question is.
-                A run that crashes ends too, as `error`: the reason, where it
-                was raised and the traceback go into the window AND into
-                .sge/runs/NN.log -- not only to stderr
-                Unsupervised, it also says how many things H' decided in your
-                place, and opens Requests for those too: each is an ADR in
-                ARCHITECTURE.md, a pending change you accept to keep it or
-                reject to take it back
+before         `cli.py round ROOT --start`: is the project ready? The goal, the
+               two manuals, and -- unsupervised -- the delegation
+               (rounds.blockers). A run that begins without them fails slowly,
+               and the failure reads like the agent's.
+in a round     the intent author asks P and C through `draft`, `revise` and
+               `code`. Each stops with `ASK <role> <brief>` (exit code 3): a
+               fresh subagent answers the brief, and the same command, run
+               again, goes on (agent/brief.py).
+after a round  `cli.py round ROOT --n N --of M`: E records the tests and runs the
+               gate, H' checks GOAL.md against the specs and the tests (one more
+               ASK), and the rule says `NEXT` -- what is missing, the next
+               round's work -- or `RUN done | asking | blocked | unchecked |
+               limit` (engine/iteration.py). When the run is over, H' also
+               briefs every pending HARD change, so the homework is done when
+               you look.
 ```
 
-Closing the window does not stop the run; nothing in the cockpit does. That is
-deliberate for now: killing `codex` in the middle of a `code` call leaves a node
-half-written, and there is no honest way to say what state it is in. Let it
-reach its round limit, or stop it where you started it.
-
-The same run, headless: `uv run python cli.py run ROOT [--unsupervised]
-[--max-rounds N]` prints the same lines as the window. Either way the run is
-recorded in the project -- `ROOT/.sge/runs/NN.jsonl` (the stream), `NN.log`
-(the lines, to follow with `tail -f`), `NN.roles` (who played which role) --
-and when it is over, E records the tests, H' decides what the delegation lets
-it and briefs what is left.
+What the engine does NOT do: start the agent, hold its session, or stop it. The
+harness does, and its transcript is the record of what the agent did. In the
+project, every round, every goal check and every decision is in
+`ROOT/.sge/autonomy.jsonl`; a role's briefs and answers are working files in
+`ROOT/.sge/briefs/`, cleared after a few days; C's reports are kept in
+`ROOT/.sge/code/`.
 
 ## Headless gate (CLI + git pre-commit hook)
 
-The GUI is for authoring; `cli.py` is the *blocking gate*. It runs the
-deterministic checks (offline, no API key) and exits non-zero so a commit that
-drifts spec from code is refused.
+`cli.py` is the *blocking gate*, and every other step of the method. The checks
+are deterministic and offline, and exit non-zero so a commit that drifts spec
+from code is refused.
 
 ```sh
 uv run python cli.py validate [ROOT]     # spec-side structure (intent graph)
 uv run python cli.py drift    [ROOT]     # code drift (evidence vs depends_on)
 uv run python cli.py gate     [ROOT]     # validate + drift = the commit gate
-uv run python cli.py pending  [ROOT]     # H's inbox, as the Requests window lists it
-uv run python cli.py prepare  [ROOT]     # H' briefs each pending HARD change (API key)
-uv run python cli.py decide   [ROOT]     # delegation on: H' decides the HARD changes it may (API key)
 uv run python cli.py test     [ROOT]     # run the tests, record them as evidence
-uv run python cli.py delegate ROOT [on|off] [--by NAME] # H: who decides pending HARD
-uv run python cli.py draft    ROOT ID --parent P --kind K --intent TEXT  # P drafts a node
-uv run python cli.py revise   ROOT ID --change TEXT                      # P revises a spec
-uv run python cli.py code     ROOT ID [--instruction TEXT]               # C implements
+uv run python cli.py pending  [ROOT]     # H's inbox, as the Requests window lists it
 uv run python cli.py accept   ROOT ID... | --all [--by NAME]         # H accepts
 uv run python cli.py reject   ROOT ID... --reason TEXT [--by NAME]  # H rejects
+uv run python cli.py answer   ROOT waiver|decision NODE ACTION     # H answers a request
+uv run python cli.py delegate ROOT [on|off] [--by NAME] # H: who decides pending HARD
+uv run python cli.py draft    ROOT ID --parent P --kind K --intent TEXT  # P drafts a node   (ASK)
+uv run python cli.py revise   ROOT ID --change TEXT                      # P revises a spec  (ASK)
+uv run python cli.py compact  ROOT ID [--force]                          # P: fewer words    (ASK)
+uv run python cli.py code     ROOT ID [--instruction TEXT]               # C implements      (ASK)
+uv run python cli.py prepare  [ROOT]     # H' briefs each pending HARD change               (ASK)
+uv run python cli.py decide   [ROOT]     # delegation on: H' decides the HARD changes it may (ASK)
+uv run python cli.py check    ROOT       # does it meet GOAL.md? E measures, H' checks       (ASK)
+uv run python cli.py round    ROOT --start | --n N [--of M] [--unsupervised] [--blocked WHY]  (ASK)
+uv run python cli.py extend   ROOT [--must LINE... --always LINE...]     # what next?        (ASK)
 uv run python cli.py duplicates [ROOT]   # capability duplicate scan (advisory)
 uv run python cli.py index    [ROOT]     # generate project.index.json
 uv run python cli.py init     ROOT --id ID --container NAME | --like OLD  # lay a floor
+uv run python cli.py archetypes          # the stacks a floor can be laid for
+uv run python cli.py roles    ROOT [ROLE=MODEL...] [--clear]  # which model H asked for, per role
 uv run python cli.py manuals  ROOT       # render AGENTS.md / ORCHESTRATOR.md again
-uv run python cli.py run      ROOT [--unsupervised] [--max-rounds N]  # an agent, in rounds
 uv run python cli.py install-hook [ROOT] [--force]   # wire .git/hooks/pre-commit
 ```
+
+**ASK.** The commands marked so need a role's judgement. They do not call a
+model: they write a brief to `ROOT/.sge/briefs/`, print
+
+```text
+ASK <role> <path of the brief>
+  Have a FRESH <role> agent answer it -- its whole prompt is:
+      Read <path> and do what it says.
+  It writes its answer to <path>.answer.json
+  THEN run the same command again:  <the command>
+```
+
+and exit with code 3. Run again once the answer is there, they go on -- to their
+result, or to the next ASK. An answer is found by a key made of the role, the
+question and the whole prompt: if the project changed in between, it is another
+question, and the role is asked again. Nothing else asks anybody: the gate, the
+tests, `pending`, `accept` need no agent at all.
 
 `install-hook` writes a `pre-commit` hook into the nearest `.git` repo that runs
 `cli.py gate ROOT` via `uv run --project <cockpit>`. An undeclared cross-node
@@ -356,10 +281,11 @@ gains the `depends_on` edge or the code drops the import -- no silent drift
 reaches history. (Also available in the GUI: Validate > Install Git Hook.)
 The gate is offline; `duplicates` is advisory and never blocks.
 
-**HARD changes without a Save click.** An agent writes SPEC.md files and runs the
-gate, so there is no moment to ask anyone. Once a project tracks an **accepted
-state** (`accept ROOT --all` records the current graph in `.sge/accepted.json`),
-the gate measures every node against it:
+**HARD changes without a Save click.** An agent has P write SPEC.md files and
+runs the gate, so there is no moment to ask anyone. Once a project tracks an
+**accepted state** (`accept ROOT --all` records the current graph in
+`.sge/accepted.json`; a laid floor starts with one), the gate measures every
+node against it:
 
 ```text
 change at SOFT or below    accepted by E on a passing gate (logged, actor E) --
@@ -371,8 +297,8 @@ HARD change                PENDING: the gate still passes, but the node -- and
 
 `pending ROOT` lists what waits, with the same consumer impact the cockpit shows.
 
-**Assisted HARD.** `prepare ROOT` has H' (a separate model call -- not the agent
-reviewing itself) write a brief for each pending HARD change: what changes, the
+**Assisted HARD.** `prepare ROOT` has H' (a fresh agent -- not the one whose
+change it is) write a brief for each pending HARD change: what changes, the
 risks, non-breaking alternatives, and a recommendation with a confidence. The
 brief is bound to that exact change and goes stale if the node changes again.
 H decides -- `accept`, or `reject --reason` -- and the log records the brief H
@@ -383,26 +309,25 @@ restored (`pending` prints the accepted spec) or changed differently.
 lets `decide ROOT` accept a pending HARD change when it is a breaking change to
 a component contract that nodes in the graph consume, E finds it **migrated**
 (the node and every consumer tested after the change, no consumer still naming
-an operation the node no longer provides -- `test ROOT` records that evidence
-headless), and the brief
-from H' recommends it. Protected zones, containers, ARCHITECTURE.md, new nodes,
-deletions and structure changes are never decided this way. Every acceptance
-by H' waits in `pending` and the Requests window for H: `accept` confirms it,
-`reject --reason` overrules it (the node's accepted spec goes back, the gate
-blocks until it is restored). Nothing counts how often H' was right: it is a
-delegation, bounded by structure (AUTONOMY.md §3). The gate never calls a
-model; `prepare` and `decide` are the only commands that do.
-After every run, E records the tests, and H' decides what the delegation lets it
-and briefs what is left (`orchestrate.after`) -- so the homework is done when you
-look.
+an operation the node no longer provides -- `test ROOT` records that evidence),
+and the brief from H' recommends it. Protected zones, containers,
+ARCHITECTURE.md, new nodes, deletions and structure changes are never decided
+this way. Every acceptance by H' waits in `pending` and the Requests window for
+H: `accept` confirms it, `reject --reason` overrules it (the node's accepted
+spec goes back, the gate blocks until it is restored). Nothing counts how often
+H' was right: it is a delegation, bounded by structure (AUTONOMY.md §3).
 In the cockpit, Save measures against the same accepted state and records what
-you saved; a D2 auto-save records H' as the one who accepted it. Without the
-file nothing is tracked and everything behaves as before.
+you saved. Without the file nothing is tracked.
+
+## The cockpit
+
+A window on a project: what is there, what state it is in, and what waits for
+you. It starts no run and calls no model; `/sge:show` opens it from the harness,
+and **Open > Reload** shows what a round changed.
 
 Picking a node in the **Target node** box loads its `SPEC.md` into the editor.
-If the editor holds a spec nobody saved -- a draft, a revision, a hand edit --
-the cockpit asks first; say no, and the draft stays, with the target back on the
-node it belongs to.
+If the editor holds a spec nobody saved -- a hand edit -- the cockpit asks
+first; say no, and it stays, with the target back on the node it belongs to.
 
 The GUI also has a graphical view of the SPEC graph. Use the **Tree...** button
 next to the target selector or **Node > Show Tree**. Clicking a node selects it
@@ -438,10 +363,10 @@ project. Switching roots loads that root's own state; ids that no longer exist
 are dropped on load.
 
 **Requests (n)** — the button next to *Tree...* (also *Validate > Requests...*)
-is the channel back to agents. An agent that needs a deviation writes a waiver
-with `state: requested`; one that needs a decision above it writes a
-`decision_requests` entry. Both land here, and the count on the button is
-visible as soon as a project opens:
+is the channel back to agents, and the same list `/sge:decide` goes through. An
+agent that needs a deviation writes a waiver with `state: requested`; one that
+needs a decision above it writes a `decision_requests` entry. Both land here,
+and the count on the button is visible as soon as a project opens:
 
 ```text
 waiver                   Grant...   owner + expiry, becomes state: granted
@@ -450,210 +375,99 @@ decision -> ARCHITECTURE Accept     recorded as a dated ADR, request removed
 decision -> a node       Open target  edit that contract yourself, Save,
                          Resolved     then mark it resolved
 any decision             Reject     optionally recorded as an ADR
-HARD change (pending)    Prepare (H')  H' writes the brief shown in the window
-                         Accept change recorded as accepted; H' agreement logged
+HARD change (pending)    Accept change recorded as accepted; H''s brief, if one
+                                       was prepared, is shown and logged
                          Reject...  with a reason; the gate blocks on it
 ```
 
-A decision targeting a node is never applied automatically: the proposal is
-prose, and merging it into a contract is the judgement being asked for. Every
-action checks the request still says what the list showed -- if an agent or an
-editor changed the file meanwhile, it refuses rather than deciding the wrong one.
-After *Validate*, the guidance says how many requests await you instead of just
-"validated", and nodes waiting on H are outlined amber in the graph.
+The brief for a HARD change is H''s, and H' is a subagent of the harness:
+`cli.py prepare` (the plugin's `/sge:decide`, and the end of every run) has it
+written; this window shows it. A decision targeting a node is never applied
+automatically: the proposal is prose, and merging it into a contract is the
+judgement being asked for. Every action checks the request still says what the
+list showed -- if an agent or an editor changed the file meanwhile, it refuses
+rather than deciding the wrong one. After *Validate*, the guidance says how many
+requests await you instead of just "validated", and nodes waiting on H are
+outlined amber in the graph.
 
-## Models, endpoints and keys (`cockpit/.env`)
-
-Four roles call a model, and each has its OWN endpoint, so which model at which
-provider plays which role is your choice:
-
-```text
-role        what it does                         called as          needed for
-----------  -----------------------------------  -----------------  -------------------------
-planner  P  intent -> SPEC.md (Draft, Revise)    a chat call        drafting with a model;
-                                                                    semantic matching
-reviewer H' reviews drafts, briefs HARD changes, a chat call        D1/D2, briefs, delegation,
-            checks a run's goal                                     runs
-intent   I  the agent that authors a run         an agent, on the   runs
-                                                 Codex CLI
-coder    C  implements a node from its SPEC.md   an agent, on the   the Codex button,
-                                                 Codex CLI          `cli.py code`, runs
-```
-
-Nothing else needs a model: the gate, drift, test evidence, the change set and
-specs written by hand work with no key at all.
-
-**Where.** Copy `cockpit/.env.example` to `cockpit/.env` and fill in the roles
-you use -- or, to run every role on DeepSeek, copy `cockpit/.env.deepseek.example`,
-which is complete except for the keys: put yours in place of each `sk-...`. The file is git-ignored; the example is tracked and holds no values.
-The cockpit, `cli.py` and every run read it from there, and only there -- no
-model is set anywhere else. A variable already set in the environment wins, so
-one command can override a role: `SGE_CODER_MODEL=... uv run python cli.py run ROOT`.
-
-**How.** Every role is set the same way, by three lines -- an OpenAI-compatible
-endpoint (any provider that speaks that API, or a local server), its key, and
-the model as that provider names it. The two agents take a fourth: the
-HARNESS, the agent CLI that runs them. Every role may take one more, optional:
-the REASONING_EFFORT, how hard the model thinks (e.g. `low | medium | high`, what
-the provider accepts), passed as written -- to the chat call for P and H', to
-the Codex CLI (`model_reasoning_effort`) for I and C. Unset, the provider's own
-default holds. P and H' take one more, also optional: MAX_TOKENS, the most one
-answer may take, its reasoning included. Unset, the provider's default limit
-holds -- and DeepSeek's cut a goal check off at high reasoning; the Codex CLI
-sets its own for I and C.
-
-```sh
-SGE_PLANNER_BASE_URL=https://...
-SGE_PLANNER_API_KEY=...
-SGE_PLANNER_MODEL=<model id>       # the same three lines for REVIEWER
-SGE_PLANNER_REASONING_EFFORT=high  # optional, for every role
-SGE_PLANNER_MAX_TOKENS=65536       # optional, P and H' only
-
-SGE_CODER_BASE_URL=https://...
-SGE_CODER_API_KEY=...
-SGE_CODER_MODEL=<model id>
-SGE_CODER_REASONING_EFFORT=high
-SGE_CODER_HARNESS=codex-cli        # the same lines for INTENT
-```
-
-One order in every block: BASE_URL, API_KEY, MODEL, REASONING_EFFORT, then
-MAX_TOKENS for P and H' or HARNESS for the two agents.
-
-**Nothing falls back.** A role without its three lines is not configured -- not
-borrowed from another role, not defaulted to a provider -- and whatever asks for
-it says which settings are missing. Two roles on the same model repeat the same
-values. For the reviewer that works, but then H' reviews what its own model
-wrote, and every review says so: another model makes the review independent.
-
-**The two agents, on the Codex CLI.** The one harness there is, `codex-cli`, is
-the Codex CLI ([github.com/openai/codex](https://github.com/openai/codex)) --
-REQUIRED for I and C: install it with `npm install -g @openai/codex`, so that the
-`codex` command is on PATH -- a version that knows `--ignore-user-config`
-(0.155 does). Both run as `codex exec`, pointed at their endpoint on the command
-line, with `--ignore-user-config`: your own `~/.codex/config.toml` is not
-loaded, so a service tier, a reasoning effort, a model catalog or a notify hook
-set there does not reach I or C -- `cockpit/.env` is the whole configuration,
-the same on every machine. The key reaches codex only through its environment,
-never the command (which is logged). One warning remains for models Codex has
-no metadata for (most that are not OpenAI's): "Model metadata for `...` not
-found. Defaulting to fallback metadata" -- Codex then assumes general defaults,
-e.g. for the context window; the run goes on. The cockpit's **Codex** button, `cli.py code` and every run start C the
-same way; without `codex` on PATH, Start a run... and `cli.py run` say so before
-anything starts. The cockpit, the gate, drafting and reviews need no Codex CLI.
-
-**Check it.** `uv run python role_agent.py --describe` prints, per role, how it
-runs, the model and the endpoint, and which variable its key came from -- never
-the key. A run records the same lines in `ROOT/.sge/runs/NN.roles`. Start a
-run... and `cli.py run` refuse to start while a role a run needs is not
-configured, and say which. The cockpit itself starts and loads nodes without
-any key; Draft ⟶ reports a missing setting instead of failing.
+**Save** (under the editor; the bar there says which node it writes to) writes a
+spec you edited by hand. The frontmatter is auto-repaired for the one recurring
+YAML breakage (an unquoted `word: word` colon or leading backtick in a scalar):
+the offending line is quoted, reported in Guidance (transparent, never silent).
+The SAME healing runs **on load/reload** over any SPEC.md edited elsewhere, so a
+node never silently vanishes from the tree; files it cannot auto-fix are
+reported as broken/hidden. See `specfix.py`. The parser and the CLI **gate stay
+strict** -- they BLOCK on invalid YAML; healing is an authoring-time convenience
+in the cockpit only. They block, too, on a SPEC.md that parses but is no node --
+one with no `id`, or an `id` another SPEC.md already has.
+Before writing, Save computes the **change set** (`engine/changeset.py`): which
+gate the change falls under and why, who uses this node, which of them mention a
+removed operation, and which evidence was recorded against the old contract. A
+**HARD** change set asks you to confirm with that report in front of you. Below
+its reasons the report says WHAT changed, entry by entry (`-` before, `+`
+after), each part under its own gate, HARD first. A save is recorded in the
+growth record as your edit.
 
 ### Persistent settings (`cockpit.json`, git-ignored)
 
-Non-secret settings persist in `cockpit.json`: `last_root`, `semantic_match`
-(capability matching with the planner's model), and `draft_gate` (0..2; the Autonomy slider for the
-DRAFT gate; 1 = advisory H' draft review, 2 = H' auto-clears the SOFT draft gate;
-no-op without an API key). The delegation is not a slider setting: it concerns
-pending HARD changes and is switched per project with `cli.py delegate`. On launch the cockpit reopens the
-**last working directory** (override with an explicit path argument).
-Keys and models stay in `.env`, never in `cockpit.json`.
+Non-secret settings persist in `cockpit.json`: `last_root` and `graph_view`. On
+launch the cockpit reopens the **last working directory** (override with an
+explicit path argument). Nothing about models is stored anywhere here: the
+engine calls none.
 
 ## Choosing where the spec graph lives
 
-**How the graph grows is yours to decide.** In the cockpit you are the INTENT
-AUTHOR (role I): you say what each node is for, the planner writes the spec, the
-coder writes the code. Grow it the way the method says -- iteratively, one
-working vertical slice at a time, decomposing as far as you know and leaving what
-you would have to guess for the slice that needs it; every node on a slice's path
-is real. The workflow, and why a guessed skeleton of fakes -- not early drafting --
-is the failure it avoids, is
+**How the graph grows is the intent author's to decide** (role I): what each
+node is for, in which order, how deep. The method says how -- iteratively, one
+working vertical slice at a time, decomposing as far as is known and leaving
+what would have to be guessed for the slice that needs it; every node on a
+slice's path is real. The workflow, and why a guessed skeleton of fakes -- not
+early drafting -- is the failure it avoids, is
 [../spec-growth-engine/LIFECYCLE.md](../spec-growth-engine/LIFECYCLE.md) §6-§7.
-An agent in an orchestrated run gets the same rule as its manual (ORCHESTRATOR.md);
-no gate can check it, because which slice comes next is a judgement.
+An agent gets the same rule as its manual (ORCHESTRATOR.md); no gate can check
+it, because which slice comes next is a judgement.
 
 **Inside an existing repository**, point the root at the subtree you are growing
-(`Open dir...`, or `uv run python app.py /repo/apps/newthing`). The spec root is
-the scan root, so code elsewhere in the repository is invisible to validate,
-drift and the gate -- no configuration, no exclusion list. Pointing the root at
-a whole existing codebase instead is the *adoption* case: every unowned file is
-an orphan and the gate blocks. See CONCEPT §7b for why that is a deliberate
-distinction and not an oversight.
+(`uv run python app.py /repo/apps/newthing`; a run is started in that
+directory). The spec root is the scan root, so code elsewhere in the repository
+is invisible to validate, drift and the gate -- no configuration, no exclusion
+list. Pointing the root at a whole existing codebase instead is the *adoption*
+case: every unowned file is an orphan and the gate blocks. See CONCEPT §7b for
+why that is a deliberate distinction and not an oversight.
 
-
-The cockpit **tool** lives in this directory; your **spec graph** (the SPEC.md
-nodes) can live anywhere. Pick the target directory in any of three ways:
-
-- CLI argument: `uv run python app.py /path/to/your/project`
-- **Open dir...** - switch the spec root at runtime (directory picker).
-- **New project...** - lay the FLOOR of a fresh project in an empty directory: the
-  root, a container with its code layout and build manifest, the invariants, the
-  accepted state, and the manuals (see the menu section below). It is the only way
-  in: there is no bare-bootstrap entry any more, because a root plus an
-  `ARCHITECTURE.md` of TODOs is the floor this step exists to replace. Leave every
-  question blank and you get exactly that, deliberately.
-
-Engine API:
-
-```python
-from engine import nodes
-nodes.bootstrap_root("/path/to/project", system_id="app", purpose="An online shop.")
-```
-
-A directory with no root `SPEC.md` has zero nodes; use **New project...** first.
+The **tool** lives in this directory; your **spec graph** (the SPEC.md nodes)
+can live anywhere. A directory with no root `SPEC.md` has zero nodes: lay a
+floor first -- `/sge:goal`, `cli.py init`, or the cockpit's **New Project...**.
 
 ## Node management (you own the nodes)
 
-Nodes are not fixed in the engine - they are your SPEC.md files, created and
-deleted from the cockpit:
+Nodes are not fixed in the engine - they are your SPEC.md files. In a run P
+writes them, at the intent author's request; here is what the cockpit and the
+CLI offer you directly:
 
-- **New project...** - lays the FLOOR of a new project in one window and
-  then opens the cockpit on it: the root node, one container with the code layout
-  and the build manifest of the archetype you pick, the invariants, and the
-  accepted state that every later change is measured against. The invariants are
-  the point of the dialog: four defaults to keep or drop, then four questions the
+- **New Project...** - lays the FLOOR of a new project in one window and then
+  opens the cockpit on it: the root node, one container with the code layout and
+  the build manifest of the archetype you pick, the invariants, and the accepted
+  state that every later change is measured against. The invariants are the
+  point of the dialog: four defaults to keep or drop, then four questions the
   defaults cannot know (persistence, concurrency, network at run time, anything
-  else). An answered question becomes ONE invariant line -- worded by the planner
-  when it has an endpoint, and by you otherwise; nothing is written before you
-  have seen what it would write. It also renders `ORCHESTRATOR.md` and `AGENTS.md`
-  with THIS project's paths (the values all follow from the graph: the container
-  is the one node of that kind, its stack is its manifest's name, the test command
-  is what `test` would run) and reports which role has an endpoint. Tick **"An
-  AGENT will build this"** and it also asks the three things a goal states --
-  what it must do, what must always be true, what is out of scope -- and writes
-  `GOAL.md` from them -- through the method's template
-  (`spec-growth-engine/GOAL.template.md`), with its own "Done means" filled in,
-  because that part is the same in every project and not a newcomer's to invent
-  (3.12). A few words are not a goal a run can be checked against: **Suggest
-  with P** has the planner turn them into a fuller one -- observable behaviours,
-  what must always hold (above all: testable without a screen), what is out of
-  scope -- in the fields, for you to edit; nothing is written until you lay the
-  floor, and it stays your goal. A person working the cockpit leaves the box
-  unticked: their goal is in their head. It stops there: components and starting a run are the steps after
-  it. The directory may be anywhere, and need not exist yet. Headless: `cli.py
-  init ROOT --id ID --container NAME [--archetype KEY] [--invariant LINE]...`.
+  else). An answered question becomes ONE invariant line, in your words; nothing
+  is written before you have seen what it would write. It also renders
+  `ORCHESTRATOR.md` and `AGENTS.md` with THIS project's paths. Tick **"An AGENT
+  will build this"** and it also asks the three things a goal states -- what it
+  must do, what must always be true, what is out of scope -- and writes
+  `GOAL.md` from them, through the method's template
+  (`spec-growth-engine/GOAL.template.md`), with its own "Done means" filled in.
+  A few words are not a goal a run can be checked against: `/sge:goal` asks what
+  a wish leaves open before it words one. Headless: `cli.py init ROOT --id ID
+  --container NAME [--archetype KEY] [--invariant LINE]... [--does LINE]...`.
 - **New Project Like...** - lays the floor another project was laid with, in a
   new directory: the answers it recorded (`.sge/groundwork.json`) and its
   `GOAL.md` as it reads now. A second attempt at the same task is a new
   directory, not the first one reset. Headless: `cli.py init NEW --like OLD`.
 - **Edit Goal (GOAL.md)...** (Build menu) - the goal of this project in an
-  editor, with the same **Suggest with P**: the planner proposes a fuller goal
-  from what is there, in the editor, and only Save writes it. For a goal that
-  turned out too thin -- before a run, not after it.
-- **Check Goal (GOAL.md)** (Build menu) - does the project meet its goal, as it
-  stands? E runs the tests and the gate, and on a green floor H' checks the
-  result against `GOAL.md` -- what a run's last round says, without the run: no
-  agent, no session, nothing changed but the recorded test evidence. While it
-  runs, Guidance shows the step it is in -- [1/2] the tests and the gate, [2/2]
-  H' -- and a clock that counts on, since the call to H' can take a minute or two
-  (`cli.py check` says the steps on stderr). The verdict then goes to Guidance: **done** (green, no gap, nothing waits for you), **gaps**
-  (with the list), **asking** (something waits in Requests -- a pending HARD
-  change counts too), **red** (the failing tests and gate errors; H' is not
-  asked) or **unchecked** (H' not reachable). Each gap says where it sits: H'
-  quotes a few words from the spec or GOAL.md that shows it, the engine finds the
-  line (`in core.window  line 54  "generated in memory ..."`, or "not found
-  verbatim"), and a click on that line opens the place, the words marked. The
-  use: after you worked through the Requests, or changed something by hand.
-  Headless: `cli.py check ROOT`.
+  editor; only Save writes it. `/sge:extend` has P propose what a met goal
+  could become next, and appends what you choose.
 - **Refresh Manuals** - renders `AGENTS.md` and `ORCHESTRATOR.md` again from the
   method's templates, after they changed. The copies are generated: an edit to
   them belongs in the template. Headless: `cli.py manuals ROOT`.
@@ -678,16 +492,17 @@ deleted from the cockpit:
   there, and C owns it from its first run -- it sits in the container's own `code`
   glob, so an agent run may change it through `code`, and it does NOT belong in the
   list of files given to such a run. Without a manifest there is no build root, and
-  without a build root nothing records test evidence. Freeform seeds neither. Then
-  fill it via **Draft ⟶**.
+  without a build root nothing records test evidence. Freeform seeds neither. Its
+  spec is a skeleton: P fills it (`draft` refuses a node that exists -- `revise`
+  it), or you write it here and Save.
 - **Rename Node...** - a new last id part for the target node. It shows the plan
   first -- which ids change (the subtree follows: `core.sound.player.x` becomes
   `core.sound.loader.x`), which SPEC.md files move, which are rewritten -- and
   does nothing until you say yes. Every field that names a renamed id follows:
   `id`, `parent`, `depends_on`, `design.children`, a decision request's
   `target`. Only the SPEC.md files move; the code stays where it is, and its
-  globs keep naming the same files -- to rename the code as well, Revise the
-  globs and let Codex move it. Prose that still names an old id (a spec's text,
+  globs keep naming the same files -- to rename the code as well, `revise` the
+  globs and have C move it (`code`). Prose that still names an old id (a spec's text,
   ARCHITECTURE.md, GOAL.md) is listed, not rewritten. The growth record gets a
   `renamed` entry, so a node's history does not end at its old name. A rename
   moves no promise, so what is kept per id follows it: the accepted state (the
@@ -713,77 +528,38 @@ removed, dependents = nodes.delete_node("api.rebate", n)          # recursive=Tr
 ```
 
 **Find, in every text.** Cmd+F (macOS) or Ctrl+F opens a small find box for the
-text that has the focus -- the editor, Guidance, Intent, Edit Goal, a run's or
-Codex's window; with the focus on a button, for the biggest text of that window.
-Every match is marked and counted ("3 of 12"), Enter goes to the next, Shift+Enter
-to the previous, Esc closes and clears the marks. Case does not matter, and
-read-only text (a preview) is searched all the same.
+text that has the focus -- the editor, Guidance, Edit Goal, a report; with the
+focus on a button, for the biggest text of that window. Every match is marked
+and counted ("3 of 12"), Enter goes to the next, Shift+Enter to the previous,
+Esc closes and clears the marks. Case does not matter, and read-only text (a
+preview) is searched all the same.
 
 **Find in Specs** (Spec menu, Cmd+Shift+F / Ctrl+Shift+F) - the same words in
 GOAL.md, ARCHITECTURE.md and every SPEC.md at once: one line per hit -- where,
 which line, the text -- and a double-click opens it with the words marked: a
 spec in the editor (the Target box's rule: an unsaved spec there is not thrown
 away unasked), GOAL.md in Edit Goal, ARCHITECTURE.md in the editor. For an old
-name after a rename, a decision that has to be followed everywhere, a gap.
+name after a rename, a decision that has to be followed everywhere, a gap a
+goal check named (`in core.window  line 54  "..."`).
 Headless: `cli.py find ROOT WORDS`.
 
-## Workflow (maps to the paper)
+## The steps, and what each one does
 
-1. **New node** (or pick an existing target); describe the intent (language + examples).
-2. **Draft ⟶** - planner drafts the SPEC.md from scratch (the Intent box); review
-   the contract lines. Resets status to `specd`. The planner derives `code` globs from
-   the **owning container's** code-layout invariants (carried down the Spine; code tree
-   separate from the spec tree) and never leaves `code: []` for a code-owning component
-   -- so the build layout is an explicit spec decision, not improvised by the coder.
-   At **draft gate D1 or D2** (the **Autonomy slider**, default D1) an
-   **advisory H' review** (role: the architect's deputy) runs right after and shows
-   findings in Guidance -- altitude (contract = WHAT not HOW), intent placement,
-   testable acceptance, depends_on/`code` sanity, reuse, and intent fidelity.
-   - **D1 (advisory):** findings shown; *you* decide Save.
-   - **D2 (auto-clear SOFT):** H' clears the draft gate itself -- `approve` -> auto-save;
-     `revise` -> the Planner applies the findings and H' re-reviews (max 2 rounds);
-     `reject`/low-confidence/**declared protected zone** (`protected: true`, or a
-     node inside such a subtree) -> escalate to you. So does any draft whose
-     **change set** is HARD (see Save), whatever H' said: D2 clears SOFT gates
-     only. Every decision is logged to `.sge/autonomy.jsonl`.
-   In all cases the deterministic gates (validate/drift/lifecycle) remain the hard
-   floor and run regardless -- H' never overrides them (an auto-save that the gate
-   blocks is reported as such). Without an API key the review silently does nothing.
-   The Autonomy slider is the DRAFT gate and offers D0, D1, D2 -- it ends there,
-   because a draft is not on disk and cannot be migrated. **The delegation is per
-   project**, on or off, and has its own switch beside the slider (or `cli.py
-   delegate ROOT on`): it lets H' accept a pending HARD change inside its scope,
-   is asked for once, is written to `.sge/autonomy.json` with who set it, and can
-   be revoked or overruled at any time. A run is an operating mode
-   (Start a run..., or `cli.py run ROOT`), not a slider value. Such a run
-   goes in rounds (`orchestrate.py`): when the agent stops, E checks the floor and
-   H' the goal against GOAL.md, and the agent is resumed with what is missing.
-   Levels and their limits: [../spec-growth-engine/AUTONOMY.md](../spec-growth-engine/AUTONOMY.md).
-   **Draft over an existing spec?** Drafting REGENERATES, so pressing it on a node
-   that already says something -- above all a container whose code-layout invariants
-   the archetype seeded -- would replace what is there. The cockpit asks once, with
-   Revise as the safe answer; a fresh skeleton (`provides: []`) is drafted without a
-   question, because nothing would be lost. `cli.py draft` refuses an existing node
-   outright and points at `revise`.
+In a run the intent author takes them, through the CLI; by hand, you do, in the
+cockpit or an editor. They are the same steps.
 
-   **Revise →** - for an EXISTING node: the current SPEC.md is transported in and
-   the planner applies the change request (Intent box) in place, preserving untouched
-   fields (code globs, depends_on, design.verification, ...) AND the node's status.
-   Use Draft for a fresh node, Revise to evolve one. (Or **Load SPEC** to edit by hand.)
-   Why a revise changes what it changes, P says in a note of its own -- shown in
-   Guidance above the change set and kept in the growth record when you save --
-   not in the spec: the prose describes the node as it is now.
-
-   **Compact** (under the editor, beside Save; Spec > Compact Spec) - the
-   target's SAVED spec in
-   fewer words. Every promise stays; what is said twice, what ARCHITECTURE.md and
-   the ancestors already say, verification lines that copy the criteria, notes
-   about one machine and revision history in the prose go. Like Revise it lands
-   in the editor unsaved, with the change set and P's note -- and with a loud
-   WARNING if a `provides` name went missing on the way (the one loss a long
-   `-`/`+` list can hide). Compacting rewords promises, so expect a HARD change
-   set: you read it and Save. Headless: `cli.py compact ROOT ID` (it refuses to
-   write a spec that lost a `provides` name unless `--force`).
+1. **A node, and what it is for.** The intent: language and examples.
+   `draft ID --parent P --kind K --intent TEXT` has P write the SPEC.md of a new
+   node; `revise ID --change TEXT` has it change an existing one, keeping what
+   the change does not mention (code globs, depends_on, design.verification, the
+   status). P answers a FORM -- the fields of a spec -- and the engine builds
+   the file: at the place the layout gives it, with `code` globs derived from
+   the **owning container's** code-layout invariants (carried down the Spine),
+   and with everything P may not decide left as it was. Why a revise changes
+   what it changes, P says in a note of its own -- printed above the change set
+   and kept in the growth record -- not in the spec: the prose describes the
+   node as it is now. `compact ID` is the same spec in fewer words; it refuses
+   to write one that lost a `provides` name unless `--force`.
 
    **What a spec says, and where.** Each thing once: `provides` what the node
    offers, `invariants` what always holds for IT, `error_behavior` how it fails,
@@ -792,58 +568,23 @@ Headless: `cli.py find ROOT WORDS`.
    ancestors say reaches the node anyway and is not repeated. The prose below
    the frontmatter: what the node is for and why it is shaped this way, in a few
    sentences. P is told all of this for every draft, revise and compaction.
-3. **Save** (under the editor; the bar there says which node it writes to) -
-   write the reviewed spec, reindex. The frontmatter is
-   auto-repaired for the one recurring YAML breakage (an unquoted `word: word`
-   colon or leading backtick in a scalar): the offending line is quoted, reported in
-   Guidance (transparent, never silent). The SAME healing runs **on load/reload**
-   (Open, Reload, gate actions, after Codex) over any SPEC.md edited externally, so a
-   node never silently vanishes from the tree; files it cannot auto-fix are reported
-   as broken/hidden. See `specfix.py`. The parser and the CLI **gate stay strict** --
-   they BLOCK on invalid YAML (no silent drift into a commit); healing is an
-   authoring-time convenience in the cockpit only. They block, too, on a SPEC.md
-   that parses but is no node -- one with no `id`, or an `id` another SPEC.md
-   already has: either would drop out of the graph without a word, and the code
-   it claims would look orphaned with the cause nowhere.
-   Before writing, Save computes the **change set** (`engine/changeset.py`): which
-   gate the change falls under and why, who uses this node -- the nodes that
-   `depends_on` it, and a parent component whose code imports it (it uses its
-   sub-component along the ownership line, where no `depends_on` may name it) --
-   which of them mention a removed operation, and which evidence was recorded
-   against the old contract. Its last line says what to re-code, in order:
-   `next: Codex core.sound.player, then core.sound -- then Run Tests`. A **HARD** change set -- a breaking change to a consumed contract
-   or to a container, a new container, an id/kind/parent change, the root contract,
-   a waiver grant -- asks you to confirm with that report in front of you. Draft
-   and Revise show the same report in Guidance. Below its reasons the report
-   says WHAT changed, entry by entry (`-` before, `+` after), for every contract
-   key and for the SOFT and AUTO fields (`code`, `depends_on`, `status`, ...) --
-   whatever the gate; `design` and the prose, which gate nothing, stay out. Each
-   part carries its own gate, HARD first (`[HARD] invariants`, `[SOFT] provides`,
-   `[AUTO] depends_on`): the change takes the highest, and Accept clears all of it.
-4. **Build context** (optional) - a read-only preview of the scoped bundle C gets:
-   ARCHITECTURE.md (global invariants) + ancestor contracts (short) + target spec
-   (full) + own code + dependency contracts (one hop). To change what C gets,
-   change the spec (or ARCHITECTURE.md) and save -- an edit of the bundle would be
-   recorded nowhere, and the gate would measure against something else.
-5. **Codex** - the coding agent implements within the bundle, which Codex builds
-   when you press it, from the SAVED specs -- whatever the editor holds, as
-   `cli.py code` and every run do. An unsaved spec in the editor stops it: C would
-   implement the saved one, and the bundle would replace your draft. For a one-off
-   hint, use **Ask Codex** in the output window. Output opens in a
-   separate window with a live status bar (running/finished, elapsed, process-tree
-   CPU, idle since last output) and an **Ask Codex** input box: type a follow-up and
-   it replays the prior context + output with your message as a fresh `codex exec`
-   run (it is single-shot, no live session). The agent runs in the node's build root.
-   **Codex Affected...** (Build menu) does the change set's `next` for the target:
-   C codes the node and whoever uses it, one after the other, what a node uses
-   first -- the list is shown before anything starts -- then the tests (the whole
-   build: `mvn test`, `cargo test`, `uv run pytest` ...) and the gate. It stops at
-   the first node C fails on. The same as Codex on each and Run Tests after; it is
-   the list and the order, done for you. It runs like a run: Draft, Revise and Save
-   are locked, Close hides its window, Build > Show Run Window brings it back.
-   Headless: `cli.py code ROOT ID --affected`.
-6. **Validate** - spec-side structural check (intent graph). Does NOT run tests.
-7. **Drift (code)** - code-side check: source imports vs declared `depends_on`.
+2. **The change set** (`engine/changeset.py`) is printed with every spec P
+   wrote, and shown before every Save: which gate the change falls under and
+   why, who uses this node -- the nodes that `depends_on` it, and a parent
+   component whose code imports it -- which of them mention a removed operation,
+   and which evidence was recorded against the old contract. Its last line says
+   what to re-code, in order (`code ID --affected` prints that order).
+3. **Build context** (cockpit, optional) - a read-only preview of the scoped
+   bundle C gets: ARCHITECTURE.md (global invariants) + ancestor contracts
+   (short) + target spec (full) + own code + dependency contracts (one hop). To
+   change what C gets, change the spec (or ARCHITECTURE.md) -- an edit of the
+   bundle would be recorded nowhere, and the gate would measure against
+   something else.
+4. **Code.** `code ID [--instruction TEXT]` has C implement the node within
+   that bundle, in the node's build root, and report. C's word is not the
+   check: `test` and `gate` are.
+5. **Validate** - spec-side structural check (intent graph). Does NOT run tests.
+6. **Drift (code)** - code-side check: source imports vs declared `depends_on`.
    Import edges are detected per language: TS/JS (relative + require/dynamic),
    Java (`import a.b.C;` + wildcard), Kotlin (by package + top-level decl),
    Dart (relative/`part` + `package:<name>/...`), Python (`import a.b`,
@@ -862,12 +603,12 @@ Headless: `cli.py find ROOT WORDS`.
    Ownership is best declared explicitly; the gate catches any file you forgot to list.
    **Gate** (Validate menu) - Validate and Drift together: the commit gate, as
    `cli.py gate` and the git hook run it. On a PASS, E clears every change at SOFT
-   or below against the accepted state -- what a run, Codex or an editor outside
-   the cockpit wrote; what you Save in the cockpit is accepted as you save it. The
+   or below against the accepted state -- what a run or an editor outside the
+   cockpit wrote; what you Save in the cockpit is accepted as you save it. The
    report (in the editor, read-only) shows each change it cleared with its diff;
    on a BLOCK nothing is cleared, and the report says which changes wait for a
    pass. HARD changes stay yours, in Requests. No tests, no model.
-8. **Run tests** - runs the project's tests at the node's build root
+7. **Run tests** - runs the project's tests at the node's build root
    (`mvn`/`uv run pytest`/`cargo`/`gradle`/`npm`/`flutter` by manifest). The verdict
    is **recorded as test evidence** (`.sge/evidence.json`) for every node sharing that
    build root. This backs the status lifecycle: a node marked **`verified` without a
@@ -884,9 +625,18 @@ Headless: `cli.py find ROOT WORDS`.
    so a fresh clone has no records and the gate blocks every `verified` node
    until the tests are re-run. CI must run the tests before the gate; it cannot
    gate a bare checkout.
-9. **Generate Index** (Validate menu / `cli.py index`) - writes `project.index.json`:
+8. **Generate Index** (Validate menu / `cli.py index`) - writes `project.index.json`:
    a deterministic snapshot of the spec graph + capabilities + ownership/dependency/
    code edges + each node's status & test evidence. Generated, never hand-authored.
+
+9. **Does it meet the goal?** `check ROOT` (`/sge:check`): E runs the tests and
+   the gate, and on a green floor H' checks the result against `GOAL.md` -- what
+   a run's last round says, without a run. The verdict: **done** (green, no gap,
+   nothing waits for you), **gaps** (with the list), **asking** (something waits
+   -- a pending HARD change counts too), **red** (the failing tests and gate
+   errors; H' is not asked) or **unchecked** (H' gave no usable answer). Each
+   gap says where it sits: H' quotes a few words from the spec or GOAL.md that
+   shows it, and the engine finds the line.
 
 ### Capability Registry (horizontal reuse axis)
 
@@ -896,7 +646,7 @@ same capability is not built twice in unrelated branches. `Registry` menu:
 
 - **Find Capability** - search existing `provides` contracts before building.
   Match -> `depends_on` it (REUSE); no match -> create a `shared` node so the
-  next slice finds it. (Draft also auto-warns when an intent resembles one.)
+  next slice finds it. (Every `draft` hands P the registry for the same reason.)
 - **Duplicates** - mechanical detector over the evidence graph. Combines
   contract-text similarity + signature shape + shared external dependency
   (e.g. two nodes that both `import pdfplumber` with a `path -> Text` surface).
@@ -907,15 +657,9 @@ same capability is not built twice in unrelated branches. `Registry` menu:
   coordinate (one builds the shared node, the other depends on it). Claims live
   in `CAPABILITIES.claims.json` at the project root.
 
-Similarity is lexical (token Jaccard) by default. When `semantic_match` is on
-(cockpit.json, default true) and the planner is configured, its model adds a
-semantic layer via dependency injection (agent/semantic.py): the lexical hits
-are the cheap prefilter, then the model re-ranks Find results (blended 50/50
-with lexical) and confirms Duplicate pairs ("same capability?" -> demotes
-"similar but not the same", e.g. PDF-with-OCR vs without). The engine stays
-deterministic; the LLM is the injected dependency and any AI failure falls back
-to lexical, so the gate never breaks. Reports show the mode (lexical vs
-semantic) and per-hit lex/sem scores.
+Similarity is lexical (token Jaccard). `find` and `duplicates` take an injected
+re-ranker and judge, so a semantic layer can be put on top without the engine
+calling a model; none is wired today.
 
 Try the drift gate against the bundled fixture (has one deliberate violation):
 

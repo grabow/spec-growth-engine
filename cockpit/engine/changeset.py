@@ -3,9 +3,9 @@
 GOVERNANCE.md makes a breaking contract change a HARD gate and an additive one
 SOFT, and says the engine tells them apart "by diffing the declared
 contract.provides surface; ambiguous cases default to breaking". Until this
-module nothing did: D2 auto-saved a draft that removed an operation its consumer
-calls, and a draft that created a new container, because the only thing between
-an approved draft and the disk was a keyword scan (since replaced by the declared
+module nothing did: a draft that removed an operation its consumer calls, and
+one that created a new container, were saved unasked, because the only thing
+between an approved draft and the disk was a keyword scan (since replaced by the declared
 protection of AUTONOMY.md 5b).
 
 Two deterministic questions (AUTONOMY.md 5a), useful whatever the autonomy switches say:

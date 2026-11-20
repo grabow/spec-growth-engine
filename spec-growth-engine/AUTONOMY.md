@@ -1,4 +1,4 @@
-# Autonomy — three switches: the draft gate, the delegation, the run
+# Autonomy — two switches: the delegation, the run
 
 > Part of the **Spec Growth Engine** method. This document defines **how much of
 > the human's judgement may be delegated to an LLM deputy (H′)**, switch by
@@ -14,12 +14,12 @@ They do not say *who* is allowed to clear them. In a one-person project with an
 agent doing most of the typing, "the human decides everything" is a bottleneck;
 "the agent decides everything" is how architectures rot silently.
 
-Autonomy is set between those two with three switches, because three different
-things can be delegated. Each is explicit, and none moves on its own.
+Autonomy is set between those two with two switches, because two different
+things can be delegated. Each is explicit, and neither moves on its own.
 
 ```text
 gate level  = how much is at stake in this change        (property of the change)
-autonomy    = how much of the deciding is delegated      (three switches, §2)
+autonomy    = how much of the deciding is delegated      (two switches, §2)
 ```
 
 ## 1. The invariant — true whatever the switches say
@@ -31,9 +31,9 @@ The DETERMINISTIC FLOOR always runs and always BLOCKS.
   drift      specs vs. real code (orphans, undeclared deps, missing globs)
   lifecycle  status vs. recorded test evidence (no fake completion)
 
-H′ judges only what E CANNOT check: altitude, intent placement, testability,
-reuse, intent fidelity. H′ NEVER overrides E. Turning a switch up delegates
-judgement, it never lowers the floor.
+H′ judges only what E CANNOT check: whether the goal is met, intent fidelity,
+whether a breaking change is worth what it breaks. H′ NEVER overrides E.
+Turning a switch up delegates judgement, it never lowers the floor.
 
 Every H′ decision — cleared or escalated — is appended to .sge/autonomy.jsonl.
 ```
@@ -41,103 +41,86 @@ Every H′ decision — cleared or escalated — is appended to .sge/autonomy.js
 This is what makes the switches safe to turn: a wrong H′ decision can waste a
 round, but it cannot merge a drifting or falsely-`verified` graph.
 
-## 2. The three switches
+**No role is the engine's to call.** The engine holds no key and reaches no
+model. The roles that need one -- the planner P, the coder C, the reviewer H′ --
+are agents of the HARNESS the intent author runs in, each started fresh for one
+piece of work, with a brief the engine wrote and nothing else (§3, "How a role
+is reached"). What makes H′ independent is that it has seen neither the work nor
+what its author says about it; which model a harness gives it is the harness's
+business, and the audit log says only what the engine can know: the role.
+
+## 2. The two switches
 
 ```text
-THE DRAFT GATE -- who clears a drafted SPEC.md before it is saved (a grade)
-  D0  Assist       H clears every gate.                                (baseline)
-  D1  LLM-review   H′ reviews P's drafts, surfaces findings; H decides. (advisory)
-  D2  LLM-clear    H′ may clear SOFT gates by itself;
-                   HARD + protected zones stay with H.
-
 THE DELEGATION -- who accepts a PENDING HARD change on disk (on | off)
   off              H does, every one.                                  (default)
   on               H′ may accept the HARD changes H delegated: a breaking change
                    to a consumed component contract, once E finds it migrated.
                    Zones, containers, ARCHITECTURE stay with H.
 
-THE RUN -- who authors node intent (off | on | unsupervised; an operating mode)
-  off              H does, in the cockpit.
+THE RUN -- how a project is operated (on | unsupervised; an operating mode)
   on               the intent author I is an agent: it derives node intents
                    from H's goal and has P and C do the rest. H sets the goal,
-                   the zones and the other two switches. What is above a node
-                   waits for H: the run ends `asking`, H answers, a new run
-                   builds on it.
+                   the zones and the delegation. What is above a node waits for
+                   H: the run ends `asking`, H answers, a new run builds on it.
   unsupervised     as on, and nobody waits: between rounds H′ answers the
                    decision requests in H's place and decides what the
                    delegation lets it. H reviews every answer afterwards.
                    Needs the delegation on.
 ```
 
-Reading it as a sentence: at **D0** you decide, at **D1** you decide with a
-second opinion, at **D2** you decide the consequential half; with the
-**delegation on** you draw the boundaries and H′ decides the migrations inside
-them; with a **run on** you say where you want to go; with a run
-**unsupervised** you say where, and look afterwards at what was decided on the
-way.
+Reading it as a sentence: with the **delegation on** you draw the boundaries
+and H′ decides the migrations inside them; with a **run** you say where you
+want to go; with a run **unsupervised** you say where, and look afterwards at
+what was decided on the way.
 
-The delegation is not a grade above D2 but a yes/no to one question: may H′
-accept a pending HARD change itself? A draft is not on disk and cannot be
-migrated, so the question never arises for it -- which is why the slider ends at
-D2 and the delegation is a switch of its own. A run is not a level at all: it is
-how a project is operated, with the other two switches wherever H left them.
+The delegation is a yes/no to one question: may H′ accept a pending HARD change
+itself? A run is not a level at all: it is how a project is operated, with the
+delegation wherever H left it.
+
+**There was a third switch, the draft gate (D0..D2):** who clears a spec
+*drafted in the cockpit* before it is saved -- H alone, H with H′'s review, or
+H′ for a SOFT draft. It went with drafting in the cockpit. Specs are drafted by
+P at the intent author's request, and what P writes is on disk and measured
+like every other change: the gate clears SOFT and below, HARD waits for H
+(§4, "the accepted state"). That is D2's line, drawn by E instead of H′ -- and
+there is no draft left for a slider to stand in front of. H still writes a spec
+by hand when H wants to: Save in the cockpit asks before a HARD change is
+written, and calls no model.
 
 ## 3. Switch by switch
 
-### D0 — Assist
+### How a role is reached — a brief, not an endpoint — *built* (`agent/brief.py`)
 
 ```text
-H′            not involved.
-H decides     every gate, as in a project without an LLM deputy.
-Use when      the graph is young, or the domain is one you do not want
-              a model forming opinions about yet.
+A command that needs P, C or H' does not call it. It writes a BRIEF --
+everything the role needs, and where its answer goes -- to
+<root>/.sge/briefs/, and stops:
+
+  ASK <role> <path of the brief>                       (exit code 3)
+
+The intent author starts a FRESH agent of that role, whose whole prompt is
+"Read <path> and do what it says.", and when it has answered runs the SAME
+command again. It finds the answer and goes on.
+
+P and H' answer a FORM (the fields of a spec; a verdict), as JSON, into the
+        file the brief names. What they may not decide is not in the form, and
+        what they write is cleaned by the engine before it reaches a file.
+C       works in the project, inside the node's own files, and writes a report.
+
+An answer belongs to the question it was given for: it is found by a key made
+of the role, the question and the whole prompt. If the project changed in
+between, the question is another one, and the role is asked again -- an answer
+is never applied to a state it was not given for.
 ```
 
-The engine is still useful here: validate, drift and lifecycle run exactly as
-at every other setting. D0 turns off the *deputy*, not the *tooling*.
-
-### D1 — LLM-review (advisory)
-
-```text
-H′ does       read the drafted SPEC.md against the intent, the architecture and
-              the capability registry, and report findings with a verdict
-              (approve / revise / reject), a confidence, and a severity per finding.
-H′ may NOT    save anything, or clear any gate.
-H decides     everything, now with a second opinion in front of it.
-Risk          none beyond a wasted read — nothing happens without a human click.
-```
-
-H′ deliberately does **not** re-check what E already enforces. Duplicated
-checking would train you to skim the findings.
-
-### D2 — LLM-clear (SOFT gates)
-
-```text
-H′ may clear  SOFT gates on its own — today: the DRAFT gate (accept a drafted
-              SPEC.md), and only when the engine's change set for it is SOFT or
-              below (§5a).
-H′ may NOT    clear HARD gates, or touch anything in a protected zone.
-Escalates to H on:
-              - a HARD change set: breaking a consumed or outward contract, a new
-                container or root, an id/kind/parent change, the root contract,
-                a waiver grant (engine.changeset, checked before the verdict and
-                again after every revise round)
-              - a draft that does not parse, so cannot be classified
-              - verdict "reject"
-              - any finding of severity "blocker"
-              - confidence below the threshold (0.6)
-              - a declared protected zone hit (see §5b)
-              - more than 2 revise rounds
-              - the planner or the reviewer being unavailable
-After clearing, the deterministic gate STILL runs. A blocked auto-save is
-reported, never swallowed.
-Risk          bounded: SOFT changes are reversible and locally scoped, and
-              anything that blocks comes back to you anyway.
-```
-
-The revise loop is the useful part: on verdict `revise`, P applies the findings,
-H′ re-reviews, at most twice — then it is your problem again, with the history
-attached.
+Two consequences. Every function that asks a role is an ordinary function --
+it returns the answer or raises `Ask` -- so what happens to an answer is the
+same whoever gave it, and testable without a model. And the separation of the
+roles is no longer a matter of which endpoint is configured: it is a fresh
+context per piece of work, which the intent author cannot fill with its own
+view except by breaking the one rule its manual gives it -- add nothing to the
+prompt.
 
 ### The delegation — H′ accepts delegated HARD changes (on | off) — *built*
 
@@ -157,19 +140,18 @@ H′ may        accept a PENDING HARD change (engine/accepted.py) when ALL hold:
               This is GOVERNANCE §7's "one transaction over D + its consumers",
               checked.
   brief       H′'s fresh brief recommends accept, at confidence >=
-              AUTO_ACCEPT_CONF (the same fixed guard as D2 -- a guard, not a
-              measurement).
+              AUTO_ACCEPT_CONF (a guard, not a measurement).
 H keeps       the zones and the switch itself; and every acceptance by H′ waits
               for H's review: confirm (accept) or OVERRULE (reject, with a
               reason) -- the node's accepted spec returns to what it was and the
               gate blocks until the node is restored (engine.accepted.overrule).
 Where         `cli.py decide ROOT` -- an explicit step, never the gate, which
               stays offline and deterministic. The agent may run it; it cannot
-              steer it: scope and migration are E's, the brief is a separate
-              model call that sees the earlier brief on the node (so a cosmetic
-              edit does not buy a fresh opinion blind).
-Set by        H only: `cli.py delegate ROOT on` (<root>/.sge/autonomy.json).
-              Default off.
+              steer it: scope and migration are E's, and the brief is H''s --
+              a fresh agent that sees the earlier brief on the node (so a
+              cosmetic edit does not buy a fresh opinion blind).
+Set by        H only: `cli.py delegate ROOT on` (<root>/.sge/autonomy.json),
+              or the switch in the cockpit. Default off.
 ```
 
 **Why no statistics.** The delegation could be framed as a grant earned by a measured track
@@ -186,7 +168,7 @@ exercise: an invariant tightened where no consumer test looks passes "migrated".
 That is why migration is a precondition for H′'s judgement and never a
 substitute for it, and why the zones exist.
 
-### The run — an orchestrated run (off | on | unsupervised) — *built as an operating mode*
+### The run (on | unsupervised) — *built as an operating mode*
 
 ```text
 Earlier draft   "H′ derives the intent itself from a stated goal". Built otherwise:
@@ -195,28 +177,30 @@ Earlier draft   "H′ derives the intent itself from a stated goal". Built other
                 judge.
 I (an agent)    turns H's goal (GOAL.md) into a decomposition and a node-level
                 intent per node -- and writes NO spec and NO code: it asks P
-                (`cli.py draft | revise`) and C (`cli.py code`). It runs as a
-                `codex exec` agent; its manual is ORCHESTRATOR.md.
-P, C, H', E     as everywhere else. Each model-backed role has its own endpoint
-                -- URL, key, model -- in cockpit/.env; the separation of I, P
-                and C is what makes that possible.
-H sets          the goal, the start state, the zones and the other two switches
-                -- and keeps
-                everything above node level: root, containers, ARCHITECTURE.md.
-Started by      the cockpit's Start a run..., or `cli.py run ROOT
-                [--unsupervised]` -- in any project directory
-In rounds       cockpit/orchestrate.py: one `codex exec` session of I is one
-                round; the rule after it is engine/iteration.py (below)
+                (`cli.py draft | revise`) and C (`cli.py code`). It is the agent
+                of a harness; its manual is ORCHESTRATOR.md.
+P, C, H'        fresh agents of the same harness, one per piece of work, each
+                reached through a brief (above).
+E               the engine: `cli.py`. It measures, and it holds the rule.
+H sets          the goal, the start state, the zones and the delegation -- and
+                keeps everything above node level: root, containers,
+                ARCHITECTURE.md.
+Started by      the harness: the plugin's /sge:run, in any project directory.
+                The engine does not start a run and does not drive one.
+In rounds       the intent author works, then ASKS how the round ended:
+                `cli.py round ROOT --n N` (cockpit/rounds.py). The rule that
+                answers is engine/iteration.py (below).
 ```
 
-**Rounds.** One session ends when the model stops calling tools -- after a
-slice, after a failure it gave up on, or because it believes it is done. The
-prompt alone ("work until the task is done") made a run that stopped after one
-slice look like a finished one. So a run goes in rounds, and after each one
-the run itself checks:
+**Rounds.** An agent stops when it believes it is done -- after a slice, after
+a failure it gave up on, or because it is. "Work until the task is done" alone
+made a run that stopped after one slice look like a finished one. So a run goes
+in rounds, and after each one the intent author asks, and the engine checks:
 
 ```text
-E     records the tests and runs the gate: the FLOOR
+E     records the tests and runs the gate: the FLOOR. Measured once per state
+      of the project's files (rounds.measure): asking twice about the same
+      state does not run the tests twice, and gets the same answer.
 H'    on a green floor only: checks GOAL.md -- every statement of what the
       system must do, what must always be true and what done means, however
       the task words them (SPEC-GROWTH-ENGINE.md 3.12) -- against what E
@@ -230,40 +214,42 @@ H'    on a green floor only: checks GOAL.md -- every statement of what the
       round before it looks for new ones.
 E     decides, deterministically (engine/iteration.py):
 
-  the session failed                 stop    error
-  the run itself raised              stop    error      the reason, where, and the
-                                                        traceback, in the record
-  a resumed round did no work        stop    stalled    I only talked: H decides
   the floor is red                   resume             with E's failures; H' is not asked
   floor green, H' names gaps         resume             with the gaps
   floor green, no gap, something     stop    asking     H answers; then a new run
     waits for H
   floor green, H' names no gap       stop    done
-  floor green, H' unavailable        stop    unchecked  if I said DONE; else resume
+  floor green, no usable answer      stop    unchecked
+    from H'
   a resume past the round limit      stop    limit      the open gaps are H's to read
 
-  I ended with BLOCKED: <why>        measured all the same. Green, no gap, and
-                                     something waits for H: `asking` -- waiting
+  I said BLOCKED: <why>              measured all the same. Green, no gap, and
+  (`round --blocked`)                something waits for H: `asking` -- waiting
                                      for H is not being blocked (run 12). Any
                                      other case: `blocked`, and H reads why.
 ```
 
-To resume is `codex exec resume <session>`: the SAME session, with its memory
-of the run, told which round it is and what is missing. I ends its last message
-with `DONE` or `BLOCKED: <reason>` (ORCHESTRATOR.md "When you stop"); `DONE` is
-a claim, never the verdict. In the goal check H' can keep a run going, or let it
-end on a green floor -- it accepts nothing there, and every run ends with H's
-review. (Unsupervised, H' also decides in H's place, between rounds -- below.) A gap I thinks
-wrong is not argued round after round: I says why and ends with `BLOCKED`, and
-H decides; a resumed round that runs no command ends the run as stalled.
-`MAX_ROUNDS` caps the cost; `MAX_ROUNDS=1` is a run without rounds.
+`round` prints the round and then one of two things: `NEXT` -- what is missing,
+which is the next round's work -- or `RUN <OUTCOME>`. The intent author's claim
+(`DONE`, or `--blocked`) is never the verdict. In the goal check H' can keep a
+run going, or let it end on a green floor -- it accepts nothing there, and every
+run ends with H's review. (Unsupervised, H' also decides in H's place, between
+rounds -- below.) A gap I thinks wrong is not argued round after round: I says
+why with `--blocked`, and H decides. `MAX_ROUNDS` caps the cost; one round is a
+run without rounds.
+
+What the engine no longer does: it does not start the intent author, resume its
+session, or notice a round in which it only talked. The harness holds the
+session, and the limit is that the rule is only applied when I asks -- an
+intent author that stops without asking ends nothing, and its work is simply not
+judged. The harness's own instructions (the plugin's `run` skill) are what make
+it ask.
 
 **The goal check, without a run.** The two instances that end every round --
 E's floor, then H′ against GOAL.md -- are H's to call on their own, with no
-agent and no session (orchestrate.check; the cockpit's Build > Check Goal,
-`cli.py check ROOT`): after H worked through the requests, or changed something
-by hand. Nothing is written but what the tests and the gate always record. Its
-verdict:
+round and nothing changed (rounds.check; `cli.py check ROOT`, the plugin's
+/sge:check): after H worked through the requests, or changed something by hand.
+Nothing is written but what the tests and the gate always record. Its verdict:
 
 ```text
   red        the tests or the gate fail -- H' is not asked about a red floor
@@ -274,16 +260,14 @@ verdict:
              HARD change or a waiver too, not only the decision requests a run
              stops on, because `done` here is to mean nothing waits for you
   done       green, no gap, nothing waits
-  unchecked  green, and H' cannot be reached
+  unchecked  green, and H' gave no usable answer
 ```
 
-**Asked after, not before.** Where H is present, H is asked first: in the
-cockpit, Save asks before a HARD change is written, and the draft gate reviews a
-draft before it is saved -- all of it before any code. A run is unattended by
-definition, so it cannot ask at the moment a question comes up, and it goes on
-credit instead: a HARD change stays pending against the accepted state (§4) and
-keeps its nodes from `verified`; a decision request is recorded, and the work
-rests on its proposal (SPEC-GROWTH-ENGINE.md 3.10a). H decides at the end:
+**Asked after, not before.** A run is unattended by definition, so it cannot
+ask at the moment a question comes up, and it goes on credit instead: a HARD
+change stays pending against the accepted state (§4) and keeps its nodes from
+`verified`; a decision request is recorded, and the work rests on its proposal
+(SPEC-GROWTH-ENGINE.md 3.10a). H decides at the end:
 
 ```text
                    asked before the code            asked after it (a run)
@@ -297,33 +281,32 @@ H has to be        there, during the run            there at the end
 
 Considered, and not built: a run that asks EARLY -- C refusing to implement a
 node whose spec rests on an open request or an unaccepted HARD change, so that
-the run ends `asking` before the code. It would make H the clock of the run,
-which is what working in the cockpit already is: whoever wants to be asked
-before the code works there. And the expensive case does not need it -- a
-decision that would invalidate much work is one H can see coming, and what H
-wants decided before any code, H decides before the run: in GOAL.md (what must
-always be true, what is out of scope) or as an invariant or ADR in
-ARCHITECTURE.md. What is still open when the run starts is what nobody foresaw,
-and asking about it afterwards costs, at worst, the work built on one proposal.
-Unsupervised is the third way: H′ answers between rounds, H reviews afterwards
-(below).
+the run ends `asking` before the code. It would make H the clock of the run.
+And the expensive case does not need it -- a decision that would invalidate much
+work is one H can see coming, and what H wants decided before any code, H
+decides before the run: in GOAL.md (what must always be true, what is out of
+scope) or as an invariant or ADR in ARCHITECTURE.md. What is still open when the
+run starts is what nobody foresaw, and asking about it afterwards costs, at
+worst, the work built on one proposal. Unsupervised is the third way: H′ answers
+between rounds, H reviews afterwards (below).
 
 A run breaks the rule that *agents author no intent*, for node-level intent
 only; GOVERNANCE §6 states the exception and its bounds. It is an operating mode,
-not a value anyone sets on a slider or in `.sge/autonomy.json`.
+not a value anyone sets in `.sge/autonomy.json`.
 
 **Unsupervised.** A supervised run stops at the first thing only H may decide
 that nothing else can go on without -- and in practice that is early: runs 09,
-11 and 12 ended with 2, 9 and 6 questions for H. Unsupervised, H′ stands in for
-H between rounds (engine/unsupervised.py):
+11 and 12 ended with 2, 9 and 6 questions for H. Unsupervised
+(`round --unsupervised`), H′ stands in for H between rounds
+(engine/unsupervised.py):
 
 ```text
-after every measured round, before the goal is checked:
+when the intent author asks how a round ended, before the goal is checked:
   requests    H′ answers each open decision request -- accepts or rejects it AS
               WORDED, never rewords it (agent/reviewer.answer_request) -- and
               the answer is recorded as an ADR naming H′, the request removed
               (engine.inbox.decide_in_hs_place). Unsure (confidence below
-              AUTO_ACCEPT_CONF) or unreachable: the request stays open for H.
+              AUTO_ACCEPT_CONF): the request stays open for H.
   delegated   H′ decides the pending HARD changes inside the delegation, as
               `cli.py decide` would.
 then E:
@@ -342,11 +325,11 @@ merged into that node: it is prose. The ADR authorises the change, and I makes
 it through P -- which is what lets an unsupervised run change a file H gave it,
 and only that change.
 
-The run's closing line lists everything H′ decided in H's place, for H to
+The run's closing lines list everything H′ decided in H's place, for H to
 review: what the stand-in decided between rounds, and what H′ decided inside a
 round because I asked for it -- `cli.py decide` under the delegation, in a
-supervised run too. The second is read from the audit log, for the time the
-session ran; the unsupervised guess run's closing line had missed it.
+supervised run too. Both are read from the audit log, from where the run began
+(`round --start`).
 
 This is the second exception to *agents author no intent* (GOVERNANCE §6), and
 the only one above a node: H′ chooses among answers it did not write. It is why
@@ -356,13 +339,16 @@ in for H everywhere except where it matters most. What stays H's even here:
 GOAL.md, the zones H declared, and every answer, afterwards.
 
 **Limits.** Nothing but the manual keeps I from writing a spec or a file
-itself: it runs with approvals and sandbox bypassed, and a shell can write
-anything. The run's stream (`codex exec --json`) records every command and
-every file change, which is where a breach would show. And the agent's node
-intents are the one thing no gate checks -- H reads them in the specs P wrote
-from them. The goal check is the reviewer's judgement, not a proof: it reads the specs
-and the tests, not the behaviour, so a gap it misses is found by H or not at
-all -- and a gap it invents costs a round, or ends the run as BLOCKED.
+itself, from answering a brief in a role's place, or from priming a role with
+more than the one sentence: it runs in a harness with a shell. The harness's
+transcript records every command and every agent it started, which is where a
+breach would show. The roles are separated by context, not by model: a harness
+that gives P, C and H' the model I runs on gives them its blind spots too.
+And the agent's node intents are the one thing no gate checks -- H reads them
+in the specs P wrote from them. The goal check is the reviewer's judgement, not
+a proof: it reads the specs and the tests, not the behaviour, so a gap it misses
+is found by H or not at all -- and a gap it invents costs a round, or ends the
+run as BLOCKED.
 
 ## 4. What is implemented today
 
@@ -373,23 +359,19 @@ section is therefore checkable, not merely written down (see 8).
 ```text
 claim                                       backed by
 ------------------------------------------- ---------------------------------
-H' itself (the review)                      agent.reviewer.review_draft
-D1: findings shown, human decides           app.Cockpit._review
-D2: the decision, one step                  engine.autonomy.decide
-D2: the bounded revise loop                 engine.autonomy.clear_draft
-D2: applied in the cockpit                  app.Cockpit._d2_draft
-D2: accept -> save                          app.Cockpit._d2_accept
-D2: reject/low confidence/zone -> human     app.Cockpit._d2_escalate
-D2: a HARD change set -> human              app.Cockpit._assess
+a role is asked through a brief             agent.brief._call_tool
+work is asked for once (C's report)         agent.brief.ask_text
+the command stops with ASK, and is replayed cli.main
 which gate a SPEC.md change falls under     engine.changeset.classify
 who the change reaches (5a)                 engine.changeset.impact
 HARD change on manual Save -> confirm       app.Cockpit.save_spec
-headless: changes vs. the accepted state    engine.accepted.changes
+changes vs. the accepted state              engine.accepted.changes
 E accepts <= SOFT on a passing gate         engine.accepted.clear
 the gate, one place: validate+drift, then E engine.gate.run
 H accepts a HARD change                     engine.accepted.accept
 a pending HARD change holds `verified`      engine.accepted.issues
 H rejects: the gate blocks, with the reason engine.accepted.reject
+H answers a waiver or a decision request    cli.cmd_answer
 5c: H' briefs a pending HARD change         agent.reviewer.brief_hard_change
 5c: the brief, bound to the change          engine.assist.prepare
 5c: H decides; the log records the brief    engine.assist.decide
@@ -401,72 +383,64 @@ delegation: read, old form included         engine.autonomy.delegated
 delegation: switched by H                   engine.autonomy.set_delegation
 delegation: H switches it in the cockpit    app.Cockpit._on_delegation
 delegation: H overrules an acceptance by H' engine.accepted.overrule
-headless test evidence, `cli.py test`       cli.cmd_test
-one model per role: P / H'                  agent.llm.reviewer_model
+test evidence, `cli.py test`                cli.cmd_test
 run: P drafts a node for I                  cli.cmd_draft
 run: P revises a spec for I                 cli.cmd_revise
 run: C implements a node for I              cli.cmd_code
-run: rounds -- the session, resumed         orchestrate.run
+run: what it needs before it can start      rounds.blockers
+run: where H's review of it begins          rounds.start
+run: the floor, measured once per state     rounds.measure
+run: how a round ended                      rounds.round_check
 run: H' checks the goal against GOAL.md     agent.reviewer.check_goal
-goal check without a run: E, then H'        orchestrate.check
-run: a crash ends it as `error`, with why   orchestrate._ended_by
 run: the rule -- stop, or resume            engine.iteration.decide
-run: started in the cockpit                 app.Cockpit.start_run
-run: what it needs before it can start      orchestrate.blockers
-run: its stream, one line per event         runlog.lines
 run: what waits for H, apart from the gaps  engine.iteration.waiting
+run: H's homework when it is over           rounds.after
+goal check without a run: E, then H'        rounds.check
 unsupervised: H' answers a request          agent.reviewer.answer_request
 unsupervised: every open request answered   engine.unsupervised.answer
 unsupervised: recorded as an ADR H reviews  engine.inbox.decide_in_hs_place
 unsupervised: which answers send I back     engine.unsupervised.rework
 unsupervised: H's place, between rounds     engine.unsupervised.stand_in
-unsupervised: chosen when a run is started  app.RunDialog
 declared protected zone (5b)                engine.changeset._protected_above
-declared zone -> D2 escalates               engine.autonomy.decide
+what a met goal could become next           extend.suggest
 audit log                                   engine.lifecycle.log_autonomy
 ```
 
 ```text
 constants (quoted here, checked against the code)
-engine.autonomy.DRAFT_MAX = 2
 engine.autonomy.AUTO_ACCEPT_CONF = 0.6
-engine.autonomy.AUTO_MAX_ROUNDS = 2
 engine.iteration.MAX_ROUNDS = 5
 ```
 
-So: **the slider offers D0, D1, D2 (the draft gate); the delegation is a
-switch per project, for pending HARD changes; a run is an operating mode
-(Start a run... in the cockpit, or `cli.py run`), on or unsupervised, not a
-level anyone sets.**
+So: **the delegation is a switch per project, for pending HARD changes; a run is
+an operating mode (the harness starts it: /sge:run), on or unsupervised, not a
+level anyone sets. There is no third switch: a draft is written by P and
+measured by the gate.**
 
 ### The honest size of it
 
 ```text
 The switches are read at few places, and their entire effect is:
 
-  the slider (D0..D2)   at D2 a drafted SPEC.md is saved without you clicking
-                        Save -- if the engine classifies the change as SOFT or
-                        below -- and the deterministic gate still runs on it.
   the delegation        when on, `cli.py decide` -- or the same step between the
   (on | off)            rounds of an unsupervised run -- may accept a pending
                         HARD change inside delegable_scope that E found
                         migrated and H' recommends.
-  the run               on, an agent authors node intent, in rounds;
-  (off | on |           unsupervised, H' also answers its decision requests
-   unsupervised)        between rounds, each as an ADR H reviews.
+  the run               an agent authors node intent, in rounds; unsupervised,
+  (on | unsupervised)   H' also answers its decision requests between rounds,
+                        each as an ADR H reviews.
 
 Everything else -- validate, drift, lifecycle, the change set, the accepted
 state, the capability registry, the duplicate report, test evidence, the index,
 the commit hook -- ignores both and behaves identically whatever they say.
 ```
 
-### Headless: the accepted state
+### The accepted state
 
 ```text
-An agent writes SPEC.md files and runs the gate. There is no Save to ask at, and
-no slider: the gate applies the gate levels as GOVERNANCE §3 defines them --
-SOFT is auto-approved when the policy checks pass, HARD waits. That is D2's
-line, drawn by E instead of H'.
+An agent has P write SPEC.md files and runs the gate. There is no Save to ask
+at: the gate applies the gate levels as GOVERNANCE §3 defines them -- SOFT is
+auto-approved when the policy checks pass, HARD waits.
 
 Measured against     .sge/accepted.json -- each node's spec as last accepted,
                      and ARCHITECTURE.md (glossary §3.9b)
@@ -474,15 +448,17 @@ E                    on a PASSING gate, accepts every change at SOFT or below --
                      `cli.py gate`, the git hook, the cockpit's Validate > Gate
                      (its report shows each change it cleared, with its diff),
                      and inside a goal check and every round of a run
-H                    accepts HARD: `cli.py accept ROOT ID`, or Save in the cockpit
-                     (which measures against the same state, so a HARD change an
-                     agent left pending is part of what H is asked about)
+H                    accepts HARD: `cli.py accept ROOT ID` (the plugin's
+                     /sge:decide), the cockpit's Requests window, or Save in the
+                     cockpit (which measures against the same state, so a HARD
+                     change an agent left pending is part of what H is asked
+                     about)
 H' (delegation on)   accepts HARD inside delegable_scope: `cli.py decide ROOT` (§3)
 pending HARD         blocks nothing -- the agent keeps working -- but the node and
                      the consumers of a broken contract cannot be `verified`, and
                      progress does not count them. `cli.py pending` lists them.
-evidence             `cli.py test ROOT` records it headless, stamped with the
-                     run's START -- what "migrated" is checked against
+evidence             `cli.py test ROOT` records it, stamped with the run's START
+                     -- what "migrated" is checked against
 untracked            no file, no tracking: exactly the behaviour before it.
 ```
 
@@ -490,16 +466,14 @@ untracked            no file, no tracking: exactly the behaviour before it.
 
 ```text
 duplicate consolidation   capability.duplicates is a REPORT (cockpit
-                          "Capability > Duplicates", cli.py duplicates). It tells
+                          "Registry > Duplicates", cli.py duplicates). It tells
                           a human to consolidate; H' never clears it, whatever
                           the switches say. An earlier version of this document
-                          claimed D2 auto-cleared it. It never did.
+                          claimed an auto-clear for it. There never was one.
 ```
 
-The draft gate is stored in `cockpit.json` as `draft_gate` -- one setting for
-the cockpit, not per project -- and capped by the slider at `DRAFT_MAX`. The
-delegation lives in `<root>/.sge/autonomy.json` as `{"delegation": true | false,
-"by", "at"}`.
+The delegation lives in `<root>/.sge/autonomy.json` as `{"delegation": true |
+false, "by", "at"}`.
 
 ## 5. What the delegation needed before it could be built
 
@@ -510,10 +484,10 @@ the delegation on top of them (§3).
 
 ```text
 Problem   "breaking contract change" is a HARD gate, but nothing computed WHO
-          breaks -- nor even WHETHER a change was HARD. D2 therefore auto-saved an
-          approved draft that removed an operation its consumer calls, and one
-          that created a new container: nothing but the keyword scan stood
-          between an approved draft and the disk.
+          breaks -- nor even WHETHER a change was HARD. An approved draft that
+          removed an operation its consumer calls, and one that created a new
+          container, were saved without anyone being asked: nothing but a
+          keyword scan stood between a draft and the disk.
 Built     classify: the gate a proposed SPEC.md falls under, with every reason.
             new container / root, id / kind / parent, root contract,
             waiver grant                                           -> HARD
@@ -534,22 +508,23 @@ Built     classify: the gate a proposed SPEC.md falls under, with every reason.
             against the old contract.
           next: what to re-code, in order -- the node, then whoever uses it,
             what a node uses first (changeset.affected) -- then the whole
-            build. Build > Codex Affected, `cli.py code ROOT ID --affected`,
-            does exactly that; the same as Codex on each and Run Tests after.
+            build. `cli.py code ROOT ID --affected` names that order; each
+            `code` is a piece of work for C, then `test` and `gate`.
           diff: what changed, entry by entry (- before, + after), for every
             contract key and the SOFT and AUTO fields, each part under its
             own gate, HARD first -- the change takes the highest. Design and
             prose, which gate nothing, stay out.
-Wired     D2 escalates a HARD change set whatever H' said; Save asks H to
-          confirm a HARD one with the report in front of it; Draft and Revise
-          show the report. Same report whatever the switches say.
+Wired     `draft` and `revise` print the report of what P wrote; the gate
+          clears SOFT and leaves HARD pending; Save in the cockpit asks H to
+          confirm a HARD one with the report in front of it. Same report
+          whatever the switches say.
 Limits    - "breaking" is read off TEXT and fails safe: an invariant cannot be
             told apart as tightened or widened, so any change to one breaks --
             which is why the report shows the entries: H reads which.
           - "which expectations the diff violates" is approximated by a name
             search. A consumer is listed whenever it DECLARES the dependency; a
             mention is extra evidence, no mention is not proof of safety.
-          - held, not blocked: headless, a HARD change stays pending against
+          - held, not blocked: a HARD change stays pending against
             the accepted state (§4) and keeps its nodes from `verified`; it is
             never refused. Stale evidence is named but not invalidated, and
             GOVERNANCE §7's "BLOCK until migrated" is not built.
@@ -562,8 +537,7 @@ Problem   high-stakes detection was a keyword scan over the intent and the draft
           ("secret", "auth", "token", ...), matched on word boundaries
           (engine.autonomy.ZONE_PATTERNS). It failed in BOTH directions:
           - FALSE ALARM: "a spec authoring tool", "authentic", "tokenize" and
-            "schematic" all escalated, and each false alarm skips D2 silently,
-            making auto-clear rarer than the slider suggests.
+            "schematic" all escalated, each one silently.
           - MISS: a crypto or persistence component using none of these words.
           The deterministic gate had the same blind spot from the other side: a
           breaking contract change to a component that nothing in the graph
@@ -579,12 +553,12 @@ Built     `protected: true` in a SPEC.md marks a node -- and, because the walk
           safe), and two consumers read it:
             - a BREAKING contract change to a protected node is HARD, exactly
               like a container's (engine.changeset._contract_diff); deleting one
-              is HARD too. So headless E no longer auto-accepts it.
-            - at D2 the draft escalates to H (engine.autonomy.decide) whatever
-              its gate: the decision the keyword scan was standing in for.
+              is HARD too. So E no longer auto-accepts it.
+            - it is outside the delegation (engine.autonomy.delegable_scope):
+              H' may not accept it, whatever its brief says.
           Declaring protection is SOFT; REMOVING it is HARD -- a guard only ever
           tightens on its own.
-Where     `changeset.classify` is the one place, so headless, Save, D2 and the
+Where     `changeset.classify` is the one place, so the gate, Save and the
           briefs all see the same gate.
 Limits    - this is a DECLARATION, not a detector: an undeclared outward
             component is still read SOFT. The change set no longer stays SILENT
@@ -621,9 +595,11 @@ Built     prepare   H' (agent.reviewer.brief_hard_change, injected) gets the
           reject    bound to the fingerprint, a HARD error: the gate BLOCKS with
                     H's reason until the node is restored or changed otherwise.
                     It is how H's "no" reaches an unattended agent.
-Where     cockpit Requests window (Prepare / Accept change / Reject...), and
-          cli.py prepare | pending | accept | reject. Every run ends with
-          `prepare` (orchestrate.after), so the homework is done when H looks.
+Where     cli.py prepare | pending | accept | reject (the plugin's
+          /sge:decide), and the cockpit's Requests window (Accept change /
+          Reject... -- it shows the brief, it does not ask for one). Every run
+          ends with `prepare` (rounds.after), so the homework is done when H
+          looks.
 Limits    - H' sees specs and the change set, not the code: "does the consumer
             really use it" is the engine's name search, not a reading by H'.
           - a track record ("how often H' matched H") was built here once and
@@ -639,12 +615,6 @@ where an outward component with no in-graph consumer was auto-accepted.
 
 ```text
 .sge/autonomy.jsonl    append-only, one JSON object per decision
-                       H' at D2:
-                       { at, node, draft_gate: 2, verdict, confidence, gate,
-                         action: auto-saved | auto-saved-blocked | escalated,
-                         revise_rounds (auto-saved), reason (escalated) }
-                       gate = the change set's gate; null when the draft
-                       did not parse, so could not be classified.
                        the accepted state (§4) and the delegation (§3):
                        { at, actor: E | H' | H, by, node, gate,
                          action: cleared (E) | accepted (H, H') | rejected (H)
@@ -655,26 +625,32 @@ where an outward component with no in-graph consumer was auto-accepted.
                          recommendation, confidence }
                        { at, actor: H, by, action: delegation,
                          delegation: true | false }
-                       { at, actor: P, by: model, action: drafted | revised,
+                       { at, actor: P, by, action: drafted | revised | compacted,
                          node, gate }                  (cli.py draft | revise)
-                       { at, actor: C, by: command, action: coded, node, exit }
+                       { at, actor: C, by, action: coded, node }
                        a run's rounds:
-                       { at, actor: H', by: model, action: goal-checked, gaps,
+                       { at, actor: H', by, action: goal-checked, gaps,
                          waiting, closed }             (counts)
-                       { at, actor: H', by: model, action: request-accepted |
+                       { at, actor: H', by, action: request-accepted |
                          request-rejected, node, target, proposal, confidence,
                          reason }                      (an unsupervised run)
                        { at, actor: E, action: round, mode: on | unsupervised,
                          round, claim, floor, gaps, next: resume | stop,
-                         outcome: done | asking | blocked | stalled | error
-                                  | unchecked | limit | null }
+                         outcome: done | asking | blocked | unchecked | limit
+                                  | null }
                        { at, actor: H, by, action: accepted-all, nodes }
+
+`by` is, for H, a name; for P, C and H' what the engine can know -- "planner
+subagent", "coder subagent", "reviewer subagent" -- and, where H named a model
+for the role when starting the run, which one was ASKED for ("reviewer subagent
+(asked for: opus)", `cli.py roles`). Which model a harness actually gave the
+role is in the harness's own record, not here.
 ```
 
 Next to it, `.sge/intents.jsonl` is the GROWTH record: every intent a node was
-drafted or revised from, with its author (I or H) and the planner's model --
-the steps of which the specs are the result (engine/intents.py, `cli.py
-intents`). H' reads a node's history when it prepares a HARD change on it.
+drafted or revised from, with its author (I or H) -- the steps of which the
+specs are the result (engine/intents.py, `cli.py intents`). H' reads a node's
+history when it prepares a HARD change on it.
 
 One use: reading, after the fact, what was decided while you were not looking --
 above all what H' accepted under the delegation, which waits for your confirmation or
@@ -686,27 +662,22 @@ nothing in the engine counts it.
 ## 7. Where it is set
 
 ```text
-Cockpit slider  the DRAFT gate, D0..D2 (cockpit.json -> "draft_gate").
-                It ENDS at D2: a draft is not on disk, so it cannot be migrated
 Delegation      pending HARD changes, on | off: <root>/.sge/autonomy.json, set
                 only by H -- `cli.py delegate ROOT on|off`, or the cockpit's
-                own switch beside the slider (asked for once; revocable) --
-                default off. A separate control because it is a separate
-                decision: the slider says who clears the draft in front of you,
-                this says who accepts a HARD change already on disk, in THIS
-                project
+                switch (asked for once; revocable) -- default off. It says who
+                accepts a HARD change already on disk, in THIS project
 CLI / gate      the gate applies SOFT auto-approve / HARD pending (§4) whatever
-                the switches say and never calls a model; `decide` (delegation
-                on), `prepare`, and for the intent author `draft`, `revise` and
-                `code` are the steps that do
-A run           off | on | unsupervised, chosen when it is started: the
-                cockpit's Start a run..., or `cli.py run ROOT [--unsupervised]`.
-                Unsupervised needs the delegation on. Which endpoint plays I,
-                P, H', C is cockpit/.env (a value in the environment wins),
-                recorded per run -- models and URLs, never keys -- in
-                <root>/.sge/runs/NN.roles; the round limit (default
-                engine.iteration.MAX_ROUNDS); how the run ended is the last
-                lines of <root>/.sge/runs/NN.log
+                the switches say and never asks a role; `decide` (delegation
+                on), `prepare`, `check` and `round`, and for the intent author
+                `draft`, `revise` and `code`, are the steps that do -- each
+                through a brief (§3)
+A run           on | unsupervised, chosen when it is started: the plugin's
+                /sge:run [unsupervised], which carries `--unsupervised` on every
+                `round`. Unsupervised needs the delegation on. Which model plays
+                I, P, H', C is the harness's setting, not the engine's; the
+                round limit is `--of` (default engine.iteration.MAX_ROUNDS);
+                how the run ended is what the last `round` printed, and in the
+                audit log
 ```
 
 ## 8. This document is not covered by the drift gate

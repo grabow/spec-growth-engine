@@ -93,7 +93,7 @@ def record_evidence(
 
 def log_autonomy(project_root: str | Path, entry: dict) -> None:
     """Append an autonomy decision to <root>/.sge/autonomy.jsonl for async audit.
-    Every auto-cleared (or escalated) gate at D2 is recorded -- who decided what."""
+    Every decision E, H' or H takes on a change is recorded -- who decided what."""
     path = Path(project_root) / _STORE_DIR / "autonomy.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), **entry}

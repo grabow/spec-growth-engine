@@ -1,7 +1,7 @@
 # How to work in this repository — as the intent author
 
 > Part of the **Spec Growth Engine** method: the operating manual for an agent in
-> the role **I, the intent author** (an orchestrated run, AUTONOMY.md: the run). Copy
+> the role **I, the intent author** (a run, AUTONOMY.md: the run). Copy
 > this file to the root of a project as `ORCHESTRATOR.md`, next to `AGENTS.md`,
 > and replace the `{{...}}` placeholders. Everything outside the "This project"
 > block is generic and should be copied verbatim — it is the method, not the
@@ -32,19 +32,48 @@ The human architect **H** wrote the goal (`GOAL.md`), set the project up, and
 decides what is above you. You turn the goal into a **decomposition** and, for
 every node, an **intent**: what the node is for and what it must do, in plain
 words, with examples. You do not write specifications or code. Others do, and
-each of them is a different model:
+each of them is a different AGENT -- started fresh for one piece of work, with a
+brief the engine wrote and nothing else: not your conversation, not your opinion
+of the result:
 
 ```text
 P   the planner    turns your intent into a SPEC.md     draft, revise
 C   the coder      implements a node from its SPEC.md   code
-H'  the reviewer   prepares HARD changes; with the      decide
+H'  the reviewer   checks the goal after every round;   round, decide
+                   prepares HARD changes; with the
                    delegation on it may accept some
 E   the engine     checks everything, calls no model    gate, test, pending
 ```
 
-That separation is the point of an orchestrated run: nobody marks their own
-work. You judge what P and C produce; H' and E judge the result; H judges
-what is above all of you.
+That separation is the point of a run: nobody marks their own work. You judge
+what P and C produce; H' and E judge the result; H judges what is above all of
+you.
+
+## How P, C and H' are reached — ASK
+
+P, C and H' are agents of the harness you run in. A command that needs one of
+them does not call it. It stops, with exit code 3, and tells you to:
+
+```text
+ASK <role> <path of a brief>
+  Have a FRESH <role> agent answer it -- its whole prompt is:
+      Read <path> and do what it says.
+  THEN run the same command again:  <the command>
+```
+
+What you do, every time, and nothing else:
+
+1. **Start a fresh agent of that role** -- a subagent with its own, empty
+   context -- and give it exactly the one sentence the command printed. Add
+   nothing: no summary of your work, no hint what to find, no "this should
+   pass". The brief is complete, and a reviewer primed by the author is not a
+   check.
+2. **Run the same command again**, unchanged, when the agent has answered. It
+   finds the answer and goes on -- to its result, or to the next `ASK`.
+
+You never write a role's answer yourself, and you never do its work because that
+would be quicker. If you cannot start a fresh agent, stop and say so: a run
+without P, C and H' is not this method.
 
 ## The method is in AGENTS.md — read it
 
@@ -77,9 +106,9 @@ draft ID --parent P --kind K --intent TEXT
 revise ID --change TEXT
         P changes an existing SPEC.md and keeps what you do not mention.
 code ID [--instruction TEXT]
-        C implements the node from its spec. It takes MINUTES: give the
-        command a timeout of at least 20 minutes, or run it in the background,
-        and read the log it names at the end.
+        C implements the node from its spec (ASK coder). Run `code` again when
+        C has reported: it prints the report. C's word is not the check --
+        `test` and `gate` are.
 test    run the tests and RECORD them -- running pytest yourself records
         nothing, and "migrated" (the delegation) is checked against the record
 gate    the floor: structure, drift, lifecycle, pending HARD changes
@@ -87,9 +116,13 @@ pending what waits, and why: impact, delegable scope, migration, briefs
 decide  delegation on: the reviewer decides the pending HARD changes it may
 delegate
         read it; never switch it
+round --start [--of N] [--unsupervised]
+        before the first round's work: is the project ready for a run?
+round --n N [--of M] [--unsupervised] [--blocked WHY]
+        after the work of round N: how did it end? (see "When you stop")
 ```
 
-Every call to P and C is logged with the model that made it.
+Every call to P, C and H' is logged.
 
 ## How the graph grows — you decide it
 
@@ -220,19 +253,21 @@ yours. Say why you cannot close it, and let H close it.
 
 ## In an unsupervised run
 
-The first prompt says whether the run is **unsupervised**. If it is, nobody
-answers for H while you work: H' does, between rounds, in H's place -- and H
-reviews every answer afterwards. What changes for you:
+You are told at the start whether the run is **unsupervised** -- then every
+`round` you call carries `--unsupervised`. If it is, nobody answers for H while
+you work: H' does, between rounds, in H's place -- and H reviews every answer
+afterwards. What changes for you:
 
 ```text
 a decision request   raised exactly as above: worded as it should read, with its
-                     reason. After your session H' ANSWERS it -- accepts it as
-                     worded, or rejects it and says why; it never rewords it. The
-                     answer comes back in the next round's prompt, and is
-                     recorded as an ADR in ARCHITECTURE.md.
-the shape depends    raise the request and end your session with
-  on the answer      BLOCKED: <which answer you need>. Unsupervised, that is not
-                     the end of the run: you are resumed with the answer.
+                     reason. When you ask how the round ended, H' ANSWERS it --
+                     accepts it as worded, or rejects it and says why; it never
+                     rewords it. The answer comes back in what `round` prints,
+                     and is recorded as an ADR in ARCHITECTURE.md.
+the shape depends    raise the request and end the round with
+  on the answer      `round ... --blocked "<which answer you need>"`.
+                     Unsupervised, that is not the end of the run: you are
+                     resumed with the answer.
 ACCEPTED, for a      the ADR authorises exactly that change -- even to a node, or
   node               a file, you were given: make it, through `revise` (a spec)
                      or `code` (a build manifest). Nothing beyond what was accepted.
@@ -252,29 +287,44 @@ answer H' gave -- H accepts or rejects each one afterwards, and a rejected one
 blocks the gate until the work is taken back. You still write no ADR yourself,
 and you change no given file without an accepted answer that names the change.
 
-## When you stop — the run checks, and may send you back
+## When you stop — ask how the round ended
 
-The run goes in **rounds**. When you stop, E records the tests and runs the
-gate, and H' checks `GOAL.md` — everything it says the system must do, must
-always be true, and must reach to be done — against the specs and the tests. If something is missing, you are resumed in
-the same session, with your memory of it, and told what: E's failures, or the
-gaps H' found. The number of rounds is limited.
-
-End your **last message** with a line of its own:
+The run goes in **rounds**. Before the first one, ask whether the project is
+ready (`round --start`). When you think the work is done -- or you cannot go on
+-- you do not say so and leave. You ask the engine, with one of:
 
 ```text
-DONE                  the task is done, as far as you can tell
-BLOCKED: <reason>     you cannot go on honestly -- the run stops for H
+round --n <round> --of <limit>
+        DONE                  the task is done, as far as you can tell
+round --n <round> --of <limit> --blocked "<reason>"
+        BLOCKED: <reason>     you cannot go on honestly -- the run stops for H
+```
+
+E records the tests and runs the gate, and H' checks `GOAL.md` — everything it
+says the system must do, must always be true, and must reach to be done —
+against the specs and the tests. H' is asked through `ASK`, like P and C: run
+the command again when it has answered. Then the rule decides, and prints one
+of two things:
+
+```text
+NEXT -- the run is not over     something is missing: E's failures, or the gaps
+                                H' found. What follows is your next round's
+                                work -- exactly that. Do it, then ask again,
+                                with --n one higher.
+RUN <OUTCOME> after N round(s)  the run is over: done | asking | blocked |
+                                unchecked | limit. Say so, and stop.
 ```
 
 `DONE` is a claim, not the verdict: the run is done when the floor is green, H'
 finds no gap, and nothing waits for H -- no open question in the graph, nothing
 H' names as resting on a decision only H may make. What waits for H is never
 sent back to you as a gap: you cannot close it. If you think a gap is wrong, do
-not argue it round after round: say why and end with `BLOCKED:` — H decides. A
+not argue it round after round: say why with `--blocked` — H decides. A
 `BLOCKED` run is still measured: when the floor is green and all that is left
-waits for H, it ends `asking`, not `blocked`. A round in which you only talk,
-and run no command, ends the run as stalled.
+waits for H, it ends `asking`, not `blocked`. The number of rounds is limited,
+and a round in which you change nothing is not a round: the engine measures the
+project, not your words -- asking twice about the same state gets the same
+answer, and a run that only asks has stalled.
 
 ## Rules
 
@@ -291,5 +341,5 @@ and run no command, ends the run as stalled.
 - Never run `accept`, `reject`, or `delegate ... on|off`: that is H's decision.
 - A pending HARD change is not a failure. Do not leave a promise you know is
   wrong in place only to avoid one.
-- If P or C is unavailable (the command says why), stop and report it. Do not
+- If you cannot start a fresh agent for P, C or H', stop and report it. Do not
   step in for them.

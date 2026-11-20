@@ -10,15 +10,15 @@ git pre-commit hook can refuse a commit that drifts spec from code.
                                             # on PASS, E accepts changes <= SOFT
   uv run python cli.py pending  [ROOT]      # everything awaiting H: waivers, decisions,
                                             # HARD changes (impact + brief), delegated acceptances
-  uv run python cli.py prepare  [ROOT]      # H' briefs each pending HARD change (API key)
+  uv run python cli.py prepare  [ROOT]      # H' briefs each pending HARD change
   uv run python cli.py decide   [ROOT]      # delegation on: H' decides the HARD changes it may
   uv run python cli.py test     [ROOT]      # run the tests, record them as evidence
   uv run python cli.py delegate ROOT [on|off] [--by NAME]  # the delegation: who decides HARD
   uv run python cli.py draft    ROOT ID --parent P --kind K --intent TEXT  # P drafts a node
   uv run python cli.py revise   ROOT ID --change TEXT                      # P revises a spec
   uv run python cli.py code     ROOT ID [--instruction TEXT]               # C implements
-  uv run python cli.py code     ROOT ID --affected   # ID and whoever uses it, in order,
-                                            # then the tests and the gate
+  uv run python cli.py code     ROOT ID --affected   # ID and whoever uses it: the order
+                                            # to code them in
   uv run python cli.py intents  ROOT [ID]   # the growth record: every intent, in order
   uv run python cli.py accept   ROOT ID... | --all [--by NAME]           # H accepts
   uv run python cli.py reject   ROOT ID... --reason TEXT [--by NAME]    # H rejects
@@ -27,6 +27,9 @@ git pre-commit hook can refuse a commit that drifts spec from code.
                                             # lay a floor: root, container, manifest,
                                             # invariants, and record it as accepted
   uv run python cli.py init     ROOT --like OLD   # the same floor again, elsewhere
+  uv run python cli.py archetypes           # the stacks a floor can be laid for
+  uv run python cli.py roles    ROOT [ROLE=MODEL...] [--clear]   # which model H asked
+                                            # the harness for, per role (for the log)
   uv run python cli.py manuals  ROOT        # re-render AGENTS.md / ORCHESTRATOR.md
   uv run python cli.py find     ROOT WORDS    # the words in GOAL.md, ARCHITECTURE.md and
                                             # every SPEC.md: where:line: text
@@ -35,10 +38,15 @@ git pre-commit hook can refuse a commit that drifts spec from code.
   uv run python cli.py rename   ROOT ID NEW [--by NAME]   # rename a node and its subtree;
                                             # its code stays where it is
   uv run python cli.py check    ROOT [--task FILE]   # does it meet GOAL.md? E measures,
-                                            # H' checks the goal -- no agent, nothing changed
-  uv run python cli.py run      ROOT [--unsupervised] [--max-rounds N] [--task FILE]
-                                            # an agent grows the graph, in rounds;
-                                            # the record lands in ROOT/.sge/runs/
+                                            # H' checks the goal -- no round, nothing changed
+  uv run python cli.py round    ROOT --start [--of M] [--unsupervised]   # ready for a run?
+  uv run python cli.py round    ROOT --n N [--of M] [--unsupervised] [--blocked WHY]
+                                            # how round N of a run ended: the floor, the
+                                            # goal check, and what the rule says is next
+  uv run python cli.py extend   ROOT        # P: what a met goal could become next
+  uv run python cli.py extend   ROOT --must LINE... [--always LINE...]   # add it to GOAL.md
+  uv run python cli.py answer   ROOT waiver|decision NODE grant|accept|resolved|reject
+                                            # H answers a waiver or a decision request
   uv run python cli.py install-hook [ROOT] [--force]   # wire .git/hooks/pre-commit
 
 ROOT defaults to the current directory. The gate is OFFLINE and deterministic
@@ -51,20 +59,29 @@ stays pending, and keeps its nodes from `verified`, until `accept` records it.
 `reject` turns it into a HARD error with H's reason -- the gate then blocks until
 the node is restored or changed differently.
 
-`prepare` and `decide` are the commands that need an API key -- never the gate.
+The engine calls no model and holds no key. The roles that need one -- the
+planner P, the coder C, the reviewer H' -- are subagents of the harness the
+intent author runs in, each reached through a brief (agent/brief.py). A command
+that needs one of them stops with
+
+  ASK <role> <path of the brief>            (exit code 3)
+
+and is RUN AGAIN, unchanged, once a fresh agent of that role has answered the
+brief: it finds the answer and goes on from there. `draft`, `revise`, `compact`
+and `extend` ask P; `code` asks C; `prepare`, `decide`, `check` and `round` ask
+H'. Everything else -- the gate above all -- asks nobody.
+
 `prepare` has H' write a brief for each pending HARD change: a recommendation,
 nothing more. `decide` works only under the delegation (`delegate ROOT on`, H's
-act): it collects
-the pending changes H' may decide -- inside its scope, and migrated
-(engine/migration.py) -- and lets H' accept them; the rest stays for H. Every
-acceptance by H' can be confirmed (`accept`) or overruled (`reject`) by H.
+act): it collects the pending changes H' may decide -- inside its scope, and
+migrated (engine/migration.py) -- and lets H' accept them; the rest stays for H.
+Every acceptance by H' can be confirmed (`accept`) or overruled (`reject`) by H.
 `test` records evidence headless, which is what "migrated" is checked against.
 
-`draft`, `revise` and `code` are how the INTENT AUTHOR (role I -- you in the
-cockpit, an agent in an orchestrated run) reaches the planner P and the coder C
-without writing a spec or a line of code itself. Each role has its own model
-(agent/llm.py): P is SGE_PLANNER_*, C is a codex agent on SGE_CODER_*, H' is
-SGE_REVIEWER_*. Every call is logged with the model that made it.
+`draft`, `revise` and `code` are how the INTENT AUTHOR (role I: the agent of the
+harness, in a run) reaches P and C without writing a spec or a line of code
+itself. `round` is how it learns what its work is worth: E measures, H' checks
+the goal, and engine/iteration.py decides whether the run is over (rounds.py).
 """
 from __future__ import annotations
 
@@ -134,9 +151,10 @@ def cmd_pending(root: str) -> int:
             print(f"  proposed expiry: {exc['proposed_expiry']}")
         print("  grant it in the cockpit (Requests), or write state/owner/expires "
               "into the spec yourself -- only H grants.")
+        print(f"  or: answer ROOT waiver {nid} grant --expires YYYY-MM-DD | reject")
         print()
     for nid in sorted(nodes):
-        for req in decisions.requests_of(nodes[nid]):
+        for index, req in enumerate(decisions.requests_of(nodes[nid])):
             if not isinstance(req, dict) or not req.get("target"):
                 continue
             print(f"DECISION requested by {nid}  ->  {req['target']}")
@@ -144,6 +162,9 @@ def cmd_pending(root: str) -> int:
             print(f"  reason:   {str(req.get('reason', '')).strip()}")
             print("  yours to decide: change the target, then delete the request "
                   "(the cockpit does both in one click).")
+            print(f"  or: answer ROOT decision {nid} --index {index} "
+                  + ("accept | reject" if str(req["target"]).strip() == decisions.ARCHITECTURE
+                     else "resolved | reject"))
             print()
     if not accepted.tracked(root):
         print("not tracked: no accepted state yet (`accept ROOT --all` starts one).")
@@ -195,8 +216,8 @@ def cmd_pending(root: str) -> int:
 
 
 def cmd_prepare(root: str) -> int:
-    """H' briefs every pending HARD change that has no fresh brief. Needs the
-    planner's API key (cockpit/.env); the gate itself never does."""
+    """H' briefs every pending HARD change that has no fresh brief -- one ASK per
+    change, each answered by a fresh reviewer; the gate itself never asks."""
     nodes = _load(root)
     if not accepted.tracked(root):
         print("not tracked: nothing can be pending.")
@@ -221,7 +242,10 @@ def cmd_prepare(root: str) -> int:
             print(f"prepared {nid}: H' recommends {brief['recommendation'].upper()}"
                   + (f" ({conf:.2f})" if conf is not None else ""))
     if failed:
-        print(f"H' gave no usable brief for {', '.join(failed)}.", file=sys.stderr)
+        from agent import brief
+        brief.discard_last()    # so the next `prepare` asks again
+        print(f"H' gave no usable brief for {', '.join(failed)}. Run it again to ask "
+              "anew.", file=sys.stderr)
         return 2
     return 0
 
@@ -271,19 +295,8 @@ def _targets(nodes: dict) -> set[str]:
     return set(nodes) | {decisions.ARCHITECTURE}
 
 
-def _load_env() -> None:
-    """cockpit/.env: the API key, and role models not already set in the
-    environment (a value set by the caller -- a run's command line -- wins)."""
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(_HERE / ".env")
-    except ImportError:  # pragma: no cover
-        pass
-
-
 def _h_prime():
-    """The reviewer (H'), with the key from cockpit/.env -- prepare and decide only."""
-    _load_env()
+    """The reviewer (H') -- prepare, decide, check and round."""
     from agent import reviewer
     return reviewer
 
@@ -332,8 +345,7 @@ def cmd_draft(root: str, nid: str, parent: str, kind: str, intent: str) -> int:
     if expected != nid:
         print(f"error: a child {segment!r} of {parent} has the id {expected!r}", file=sys.stderr)
         return 2
-    _load_env()
-    from agent import llm, planner
+    from agent import brief as llm, planner
     # the Spine: every ancestor's contract. The planner's prompt derives the
     # node's code globs from the container's layout invariants "shown in the
     # ancestor contracts" -- given nothing, it guessed them (and C had to
@@ -346,7 +358,8 @@ def cmd_draft(root: str, nid: str, parent: str, kind: str, intent: str) -> int:
                                   capabilities=capability.build_registry(nodes),
                                   targets=_targets(nodes))
     except RuntimeError as exc:
-        print(f"P unavailable: {exc}", file=sys.stderr)
+        llm.discard_last()      # an unusable answer must not be found again
+        print(f"P's answer could not be used: {exc}", file=sys.stderr)
         return 2
     path = Path(nodes[parent]["_dir"]) / segment / parser.SPEC_NAME
     return _write_spec(root, nodes, nid, text, path, actor="P", by=llm.planner_model(),
@@ -360,8 +373,7 @@ def cmd_revise(root: str, nid: str, change: str) -> int:
     if nid not in nodes:
         print(f"error: no node {nid!r} -- create it with `draft`", file=sys.stderr)
         return 2
-    _load_env()
-    from agent import llm, planner
+    from agent import brief as llm, planner
     from engine import graph, nodes as nodeops
     path = Path(nodes[nid]["_path"])
     # the same view the draft had, plus who relies on this node: growing an
@@ -374,7 +386,8 @@ def cmd_revise(root: str, nid: str, change: str) -> int:
                                          consumers=nodeops.dependents_of(nodes, nid),
                                          targets=_targets(nodes), with_note=True)
     except RuntimeError as exc:
-        print(f"P unavailable: {exc}", file=sys.stderr)
+        llm.discard_last()      # an unusable answer must not be found again
+        print(f"P's answer could not be used: {exc}", file=sys.stderr)
         return 2
     return _write_spec(root, nodes, nid, text, path, actor="P", by=llm.planner_model(),
                        action="revised", intent=change, note=note)
@@ -388,8 +401,7 @@ def cmd_compact(root: str, nid: str, force: bool = False) -> int:
     if nid not in nodes:
         print(f"error: no node {nid!r}", file=sys.stderr)
         return 2
-    _load_env()
-    from agent import llm, planner
+    from agent import brief as llm, planner
     from engine import graph
     path = Path(nodes[nid]["_path"])
     current = path.read_text(encoding="utf-8")
@@ -398,7 +410,8 @@ def cmd_compact(root: str, nid: str, force: bool = False) -> int:
         text, note = planner.compact_spec(current, parser.load_architecture(root),
                                           spine=spine)
     except RuntimeError as exc:
-        print(f"P unavailable: {exc}", file=sys.stderr)
+        llm.discard_last()      # an unusable answer must not be found again
+        print(f"P's answer could not be used: {exc}", file=sys.stderr)
         return 2
     lost = planner.lost_promises(current, text)
     if lost and not force:
@@ -428,51 +441,38 @@ def cmd_intents(root: str, nid: str | None) -> int:
 
 def cmd_code(root: str, nid: str, instruction: str | None) -> int:
     """C implements one node from its context bundle (engine/context.py), in the
-    node's build root, as a codex agent on the coder's own endpoint
-    (SGE_CODER_BASE_URL / _API_KEY / _MODEL). Streams C's output and keeps it in
-    <root>/.sge/code/. C may take minutes."""
+    node's build root. C is a subagent: the first call writes its brief and stops
+    with ASK; the second, when C has written its report, records the work and
+    keeps the report in <root>/.sge/code/."""
     import time
-    from agent import coder
+    from agent import brief, coder
     from engine import context, lifecycle
     nodes = _load(root)
     if nid not in nodes:
         print(f"error: no node {nid!r}", file=sys.stderr)
         return 2
-    _load_env()
-    from agent import codex_cli
-    try:
-        command, env = codex_cli.command("coder")
-    except RuntimeError as exc:
-        print(f"C unavailable: {exc}", file=sys.stderr)
-        return 2
-    by = codex_cli.describe("coder")
-    bundle = context.assemble(nodes, parser.load_architecture(root), nid, root)
-    if instruction:
-        bundle += f"\n\n# INSTRUCTION FROM THE INTENT AUTHOR\n{instruction}"
+    name = f"code-{nid}"
+    bundle = "" if brief.answered("coder", name) else \
+        context.assemble(nodes, parser.load_architecture(root), nid, root)
+    report = brief.ask_text("coder", name,
+                            coder.task(bundle, nid, nodes[nid], root, instruction),
+                            what=coder.REPORT)
     log = Path(root) / ".sge" / "code" / f"{nid}-{time.strftime('%Y%m%dT%H%M%S')}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        proc = coder.implement(bundle, nid, nodes[nid], root, command=command, env=env)
-    except OSError as exc:
-        print(f"C could not start ({by}): {exc}", file=sys.stderr)
-        return 2
-    with log.open("w", encoding="utf-8") as out:
-        for line in proc.stdout:  # type: ignore[union-attr]
-            out.write(line)
-            print(line, end="")
-    code = proc.wait()
-    lifecycle.log_autonomy(root, {"actor": "C", "by": by, "action": "coded",
-                                  "node": nid, "exit": code})
-    print(f"\nC finished (exit {code}); its output is in {log}")
-    return code
+    log.write_text(report, encoding="utf-8")
+    lifecycle.log_autonomy(root, {"actor": "C", "by": brief.label("coder"),
+                                  "action": "coded", "node": nid})
+    print(report.rstrip())
+    print(f"\nC finished; its report is in {log}")
+    print("C's word is not the check: run `test` and `gate`.")
+    return 0
 
 
 def cmd_code_affected(root: str, nid: str) -> int:
-    """C implements the node and whoever uses it -- its consumers by depends_on and
-    the ancestors whose code imports it -- one after the other, what a node uses
-    first (changeset.affected); then the tests, the whole build, and the gate.
-    It stops at the first node C fails on. The same as Codex on each of them in
-    turn, and Run Tests after: this is the order, done for you."""
+    """The node and whoever uses it -- its consumers by depends_on and the
+    ancestors whose code imports it -- in the order to code them: what a node
+    uses first (changeset.affected). It codes nothing itself: each `code` is a
+    piece of work for C, and the intent author starts them one after the other."""
     from engine import changeset
     nodes = _load(root)
     if nid not in nodes:
@@ -480,21 +480,8 @@ def cmd_code_affected(root: str, nid: str) -> int:
         return 2
     order = changeset.affected(nodes, root, nid)
     print("affected, in order: " + ", ".join(order))
-    for i, node in enumerate(order, 1):
-        print(f"\n===== {i}/{len(order)}  C implements {node} =====", flush=True)
-        code = cmd_code(root, node, None)
-        if code != 0:
-            print(f"\nAFFECTED STOPPED at {node}: C ended with exit {code} -- "
-                  f"{', '.join(order[i:]) or 'nothing'} not coded")
-            return code
-    print("\n===== the tests: the whole build =====", flush=True)
-    tests = cmd_test(root)
-    print("\n===== the gate =====", flush=True)
-    gate = cmd_gate(root)
-    green = tests == 0 and gate == 0
-    print(f"\nAFFECTED {'DONE' if green else 'RED'}: {len(order)} node(s) coded; "
-          f"tests {'pass' if tests == 0 else 'FAIL'}, gate {'pass' if gate == 0 else 'BLOCKS'}")
-    return 0 if green else 1
+    print("`code` each of them in this order, then `test` and `gate`.")
+    return 0
 
 
 def cmd_decide(root: str) -> int:
@@ -570,23 +557,6 @@ def cmd_manuals(root: str) -> int:
     return 0
 
 
-def cmd_run(root: str, task: str | None, max_rounds: int, unsupervised: bool) -> int:
-    """An agent grows the graph, in rounds (orchestrate.py) -- the cockpit's Start a
-    run, without the window. It prints one readable line per event; the whole
-    record lands in ROOT/.sge/runs/."""
-    import orchestrate
-    _load_env()     # the endpoints live in cockpit/.env; blockers() must see them
-    missing = orchestrate.blockers(root, task, unsupervised=unsupervised)
-    if missing:
-        print("not ready for a run:\n" + "\n".join(f"  {m}" for m in missing),
-              file=sys.stderr)
-        return 2
-    return orchestrate.main([root, orchestrate.first_prompt(unsupervised),
-                             "--task", task or str(Path(root) / "GOAL.md"),
-                             "--max-rounds", str(max_rounds), "--readable",
-                             *(["--unsupervised"] if unsupervised else [])])
-
-
 def cmd_rename(root: str, node_id: str, new: str, by: str | None) -> int:
     """Rename a node and its subtree (engine/nodes.rename_node): every field that
     names it follows, its SPEC.md files move, its code stays where it is."""
@@ -614,25 +584,147 @@ def cmd_find(root: str, query: str) -> int:
 
 def cmd_check(root: str, task: str | None) -> int:
     """Does the project meet its goal, as it stands? E runs the tests and the gate,
-    and on a green floor H' checks the result against GOAL.md -- no agent, no
-    session, no file changed (orchestrate.check). 0 only for `done`."""
-    import orchestrate
+    and on a green floor H' checks the result against GOAL.md -- no round, no
+    file changed (rounds.check). 0 only for `done`."""
+    import rounds
     path = Path(task) if task else Path(root) / "GOAL.md"
     if not path.is_file():
         print(f"no goal to check against: {path} does not exist", file=sys.stderr)
         return 2
-    _load_env()     # H' is configured in cockpit/.env
     import time
     start = time.monotonic()
 
     def progress(step: str) -> None:            # it takes a while; say what it is doing
-        n = orchestrate.CHECK_STEPS.index(step) + 1
-        print(f"[{n}/{len(orchestrate.CHECK_STEPS)}] {step} ...  "
+        n = rounds.CHECK_STEPS.index(step) + 1
+        print(f"[{n}/{len(rounds.CHECK_STEPS)}] {step} ...  "
               f"({time.monotonic() - start:.0f}s)", file=sys.stderr, flush=True)
-    result = orchestrate.check(str(Path(root).resolve()), path.read_text(encoding="utf-8"),
-                               progress=progress)
-    print(orchestrate.check_text(result))
+    result = rounds.check(str(Path(root).resolve()), path.read_text(encoding="utf-8"),
+                          progress=progress)
+    print(rounds.check_text(result))
     return 0 if result["verdict"] == "done" else 1
+
+
+def cmd_round(root: str, task: str | None, n: int, of: int, unsupervised: bool,
+              blocked: str | None, start: bool = False) -> int:
+    """How round N of a run ended (rounds.round_check): E measures the floor, H'
+    -- in an unsupervised run -- answers in H's place, H' checks the goal on a
+    green floor, and the rule decides. Prints the round, then either what the
+    intent author has to do next or how the run ended. 0 when the run is `done`,
+    1 for any other end, 4 when the intent author goes back to work.
+
+    `--start`, before the first round's work: is the project ready for a run
+    (rounds.blockers), and from where does H's review of this run count?"""
+    import rounds
+    root = str(Path(root).resolve())
+    path = Path(task) if task else Path(root) / "GOAL.md"
+    missing = rounds.blockers(root, path, unsupervised=unsupervised)
+    if missing:
+        print("not ready for a run:\n" + "\n".join(f"  {m}" for m in missing),
+              file=sys.stderr)
+        return 2
+    if start:
+        rounds.start(root)
+        print(f"ready: round 1 of at most {of}"
+              + (", unsupervised (H' answers in H's place, between rounds)"
+                 if unsupervised else "") + f". The goal is {path}.")
+        return 0
+    result = rounds.round_check(root, path.read_text(encoding="utf-8"), n, of,
+                                unsupervised=unsupervised, blocked=blocked)
+    step = result["step"]
+    if step["next"] == "resume":
+        print(result["text"])
+        print("\nNEXT -- the run is not over:\n" + result["resume"])
+        return 4
+    closing = rounds.after(root)      # may ask H' once more: then nothing is printed yet
+    print(result["text"])
+    print(f"\nRUN {step['outcome'].upper()} after {n} round(s): {step['why']}")
+    for line in result["review"]:
+        print(f"review    {line}   (H' decided it in H's place -- H accepts or rejects)")
+    for line in closing:
+        print(f"after     {line}")
+    # the rule counts the QUESTIONS the work rests on; a pending HARD change or a
+    # requested waiver is a decision about work already done -- it ends no run,
+    # but it is H's all the same, and the run's last word must not hide it
+    from engine import inbox
+    waits = inbox.pending(_load(root), root)
+    for it in waits:
+        print(f"pending   {it['type']:8} {it['node']} -> {it['subject']}")
+    if waits:
+        print(f"{len(waits)} item(s) wait for H's decision (`pending` shows them in full).")
+    return 0 if step["outcome"] == "done" else 1
+
+
+def cmd_extend(root: str, must: list[str], always: list[str]) -> int:
+    """What a met goal could become next. Without --must: P proposes three to
+    five steps (extend.suggest) -- it proposes, H picks. With --must (and
+    --always): those lines are appended to GOAL.md; the old statements stay, so
+    the next run is measured against the whole goal (extend.apply)."""
+    import extend
+    from agent import planner
+    if must or always:
+        path = extend.apply(root, extend.Chosen(must_do=must, always=always))
+        print(f"extended {path}: +{len(must)} under 'What it must do', "
+              f"+{len(always)} under 'What must always be true'")
+        return 0
+    proposals = extend.suggest(root, planner)
+    if not proposals:
+        from agent import brief
+        brief.discard_last()    # so the next `extend` asks again
+        print("P had no usable proposal. Run it again to ask anew.")
+        return 1
+    for i, item in enumerate(proposals, 1):
+        print(f"{i}. {item['title']}" + (f"  --  {item['why']}" if item["why"] else ""))
+        for line in item["must_do"]:
+            print(f"     must    {line}")
+        for line in item["always"]:
+            print(f"     always  {line}")
+    return 0
+
+
+def cmd_answer(root: str, kind: str, node: str, action: str, index: int | None,
+               by: str | None, expires: str | None, record: bool) -> int:
+    """H answers a requested waiver or a decision request -- what the cockpit's
+    Requests window does, through the same engine/inbox calls. (A pending HARD
+    change is answered with `accept` / `reject`.) It is H's act: an agent runs
+    it only with H's answer in hand, never on its own judgment."""
+    from engine import decisions, inbox
+    nodes = _load(root)
+    try:
+        if kind == "waiver":
+            if action == "grant":
+                if not expires:
+                    raise ValueError("a grant needs --expires YYYY-MM-DD")
+                inbox.grant_waiver(nodes, node, by or getpass.getuser(), expires)
+                print(f"granted the waiver on {node} until {expires}, owned by "
+                      f"{by or getpass.getuser()}.")
+            elif action == "reject":
+                inbox.reject_waiver(nodes, node)
+                print(f"rejected the waiver on {node}: it has to meet the rule.")
+            else:
+                raise ValueError("a waiver is answered with grant or reject")
+            return 0
+        requests = decisions.requests_of(nodes.get(node) or {})
+        if index is None or not 0 <= index < len(requests):
+            raise ValueError(f"{node} has no decision request #{index} "
+                             f"(see `pending`; it has {len(requests)})")
+        proposal = str(requests[index].get("proposal", "")).strip()
+        if action == "accept":
+            inbox.accept_decision(nodes, root, node, index, proposal)
+            print(f"accepted: recorded as an ADR in ARCHITECTURE.md -- {proposal}")
+        elif action == "resolved":
+            inbox.resolve_decision(nodes, node, index, proposal)
+            print(f"resolved: the request of {node} is removed (you changed its target).")
+        elif action == "reject":
+            inbox.reject_decision(nodes, root, node, index, proposal, record=record)
+            print(f"rejected the request of {node}"
+                  + (", recorded as an ADR." if record else "."))
+        else:
+            raise ValueError("a decision request is answered with accept, resolved "
+                             "or reject")
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
 
 
 def cmd_delegate(root: str, state: str | None, by: str | None) -> int:
@@ -646,6 +738,39 @@ def cmd_delegate(root: str, state: str | None, by: str | None) -> int:
     on = state == "on"
     autonomy.set_delegation(root, on, by=by or getpass.getuser())
     print(f"delegation turned {state} by {by or getpass.getuser()}.")
+    return 0
+
+
+def cmd_roles(root: str, pairs: list[str], clear: bool) -> int:
+    """Which model H asked the harness for, per role -- so the audit log can say
+    it. `roles ROOT planner=fable reviewer=opus` records it, `--clear` that none
+    was named, and without either it shows what is recorded. The engine starts
+    no model with this: it is what was ASKED for, noted beside the role."""
+    from agent import brief
+    if pairs or clear:
+        models = {}
+        for pair in pairs:
+            role, sep, model = pair.partition("=")
+            if not sep or not role.strip() or not model.strip():
+                print(f"error: {pair!r} is not role=model", file=sys.stderr)
+                return 2
+            models[role.strip()] = model.strip()
+        try:
+            brief.ask_for(root, models)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+    asked = brief.asked_for(root)
+    for role in brief.ROLES:
+        print(f"{role:9} {asked.get(role) or '(not named: its definition, or the session, decides)'}")
+    return 0
+
+
+def cmd_archetypes() -> int:
+    """The stacks a floor can be laid for: `init --archetype KEY` (layouts.py)."""
+    import layouts
+    for key, label in layouts.labels():
+        print(f"{key:22} {label}")
     return 0
 
 
@@ -681,16 +806,12 @@ def cmd_init(root: str, system_id: str, container: str, archetype: str, purpose:
     except (ValueError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    _load_env()
-    print("\nroles, as a run would find them:")
-    for role, where in groundwork.endpoints():
-        print(f"  {role:9} {where}")
     goal = (Path(root) / "GOAL.md").is_file()
     print("\nThe floor is laid, and the manuals name this project. What grows on it "
           "is not this command's business:\n"
-          "  a person   -> open the cockpit on this root and draft the first component\n"
-          + ("  a run      -> read GOAL.md once more, then `cli.py run ROOT`" if goal else
-             "  a run      -> write GOAL.md next to the root, then `cli.py run ROOT`"))
+          + ("  a run      -> read GOAL.md once more, then /sge:run in your agent harness"
+             if goal else
+             "  a run      -> write GOAL.md next to the root, then /sge:run"))
     return 0
 
 
@@ -753,11 +874,38 @@ def cmd_install_hook(root: str, force: bool = False) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run one command. A command that needs a role's answer first stops with
+    `ASK <role> <brief>` and exit code 3 (agent/brief.py); run it again once a
+    fresh agent of that role has answered."""
+    import shlex
+    from agent import brief
+    try:
+        return _main(argv)
+    except brief.Ask as ask:
+        again = " ".join(shlex.quote(a) for a in (sys.argv[1:] if argv is None else argv))
+        print(f"ASK {ask.role} {ask.path}")
+        if ask.why:
+            print(f"  ({ask.why})")
+        print(f"  Have a FRESH {ask.role} agent answer it -- its whole prompt is:\n"
+              f"      Read {ask.path} and do what it says.\n"
+              f"  It writes its answer to {ask.answer}\n"
+              f"  THEN run the same command again:  {again}")
+        return 3
+
+
+def _main(argv: list[str] | None = None) -> int:
+    from agent import brief
     p = argparse.ArgumentParser(prog="spec", description="Spec Growth Engine gate")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name in ("validate", "drift", "gate", "duplicates", "index"):
         sp = sub.add_parser(name)
         sp.add_argument("root", nargs="?", default=".")
+    sub.add_parser("archetypes")
+    sp = sub.add_parser("roles")
+    sp.add_argument("root")
+    sp.add_argument("pairs", nargs="*", metavar="ROLE=MODEL",
+                    help="planner | coder | reviewer = the model H asked for")
+    sp.add_argument("--clear", action="store_true", help="no model was named")
     sp = sub.add_parser("init")
     sp.add_argument("root")
     sp.add_argument("--id", dest="system_id", help="the root node's id")
@@ -798,13 +946,34 @@ def main(argv: list[str] | None = None) -> int:
     sp = sub.add_parser("check")
     sp.add_argument("root")
     sp.add_argument("--task", help="the goal (default: ROOT/GOAL.md)")
-    sp = sub.add_parser("run")
+    sp = sub.add_parser("answer")
     sp.add_argument("root")
+    sp.add_argument("kind", choices=("waiver", "decision"))
+    sp.add_argument("node")
+    sp.add_argument("action", choices=("grant", "accept", "resolved", "reject"))
+    sp.add_argument("--index", type=int, help="which decision request (see `pending`)")
+    sp.add_argument("--by", help="who answers (default: the login name)")
+    sp.add_argument("--expires", help="a granted waiver's end, YYYY-MM-DD")
+    sp.add_argument("--no-record", dest="record", action="store_false",
+                    help="reject a decision request without an ADR")
+    sp = sub.add_parser("round")
+    sp.add_argument("root")
+    sp.add_argument("--n", type=int, help="which round just ended, from 1")
+    sp.add_argument("--start", action="store_true",
+                    help="before the first round: is the project ready for a run?")
+    sp.add_argument("--of", type=int, default=5, help="rounds at most (default 5)")
     sp.add_argument("--task", help="the goal (default: ROOT/GOAL.md)")
-    sp.add_argument("--max-rounds", type=int, default=5)
     sp.add_argument("--unsupervised", action="store_true",
                     help="H' answers decision requests between rounds, in H's place "
                          "(needs the delegation on)")
+    sp.add_argument("--blocked", metavar="WHY",
+                    help="the intent author says it cannot go on, and why")
+    sp = sub.add_parser("extend")
+    sp.add_argument("root")
+    sp.add_argument("--must", action="append", default=[],
+                    help="a behaviour to add under 'What it must do' (repeatable)")
+    sp.add_argument("--always", action="append", default=[],
+                    help="a line to add under 'What must always be true' (repeatable)")
     sp = sub.add_parser("install-hook")
     sp.add_argument("root", nargs="?", default=".")
     sp.add_argument("--force", action="store_true")
@@ -845,14 +1014,15 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("id")
     sp.add_argument("--instruction", help="a note for C beyond the spec")
     sp.add_argument("--affected", action="store_true",
-                    help="the node AND whoever uses it, in order, then the tests and "
-                         "the gate (changeset.affected)")
+                    help="the node AND whoever uses it: the order to code them in "
+                         "(changeset.affected)")
     sp = sub.add_parser("delegate")
     sp.add_argument("root")
     sp.add_argument("state", nargs="?", choices=("on", "off"))
     sp.add_argument("--by", help="who sets it (default: the login name)")
 
     args = p.parse_args(argv)
+    brief.use(getattr(args, "root", None) or ".")
     if args.cmd == "validate":
         return cmd_validate(args.root)
     if args.cmd == "drift":
@@ -863,6 +1033,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_duplicates(args.root)
     if args.cmd == "index":
         return cmd_index(args.root)
+    if args.cmd == "archetypes":
+        return cmd_archetypes()
+    if args.cmd == "roles":
+        return cmd_roles(args.root, args.pairs, args.clear)
     if args.cmd == "init":
         return cmd_init(args.root, args.system_id, args.container, args.archetype,
                         args.purpose, args.invariants, args.by, args.behaviours,
@@ -877,11 +1051,18 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_rename(args.root, args.id, args.new, args.by)
     if args.cmd == "check":
         return cmd_check(args.root, args.task)
-    if args.cmd == "run":
-        if args.max_rounds < 1:
-            print("error: --max-rounds must be at least 1", file=sys.stderr)
+    if args.cmd == "answer":
+        return cmd_answer(args.root, args.kind, args.node, args.action, args.index,
+                          args.by, args.expires, args.record)
+    if args.cmd == "round":
+        if args.of < 1 or (not args.start and (args.n or 0) < 1):
+            print("error: say which round ended (--n, from 1) or --start; --of is at "
+                  "least 1", file=sys.stderr)
             return 2
-        return cmd_run(args.root, args.task, args.max_rounds, args.unsupervised)
+        return cmd_round(args.root, args.task, args.n or 0, args.of, args.unsupervised,
+                         args.blocked, args.start)
+    if args.cmd == "extend":
+        return cmd_extend(args.root, args.must, args.always)
     if args.cmd == "install-hook":
         return cmd_install_hook(args.root, args.force)
     if args.cmd == "pending":

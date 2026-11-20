@@ -1,0 +1,15 @@
+{
+  "name": "spec-growth-engine",
+  "owner": {
+    "name": "Hartwig Grabowski"
+  },
+  "plugins": [
+    {
+      "name": "sge",
+      "source": "./",
+      "description": "Work a GOAL.md off in rounds: an agent builds, a deterministic gate and an independent reviewer check, and the decisions that are yours are put in front of you.",
+      "category": "development",
+      "homepage": "https://github.com/grabow/spec-growth-engine"
+    }
+  ]
+}

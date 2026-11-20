@@ -1,8 +1,9 @@
 # GOAL.md — template
 
 > Part of the **Spec Growth Engine** method: the GOAL of a run, in prose
-> ([SPEC-GROWTH-ENGINE.md §3.12](SPEC-GROWTH-ENGINE.md)). `New Project...` in the
-> cockpit, or `cli.py init ROOT ... --does ...`, fills it from your answers and
+> ([SPEC-GROWTH-ENGINE.md §3.12](SPEC-GROWTH-ENGINE.md)). The plugin's `/sge:goal`
+> -- `cli.py init ROOT ... --does ...`, or `New Project...` in the cockpit --
+> fills it from your answers and
 > writes everything below the marker to `<root>/GOAL.md`. H′ checks a run
 > against that file, statement by statement.
 >

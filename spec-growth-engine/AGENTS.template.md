@@ -290,19 +290,28 @@ good. It cannot see:
 
 ## When you stop
 
-End your **last message** with a line of its own:
+When you think the work is done -- or you cannot go on -- do not only say so:
+ask the engine how the round ended.
+
+```sh
+{{SGE_CLI}} round {{SPEC_ROOT}} --n <round>
+{{SGE_CLI}} round {{SPEC_ROOT}} --n <round> --blocked "<reason>"
+```
 
 ```text
 DONE                  the task is done, as far as you can tell
 BLOCKED: <reason>     you cannot go on honestly -- the run stops for H
 ```
 
-A run may go in **rounds**: when you stop, the tests are recorded, the gate is
-run, and a reviewer checks the task's "Done means" against the specs and the
-tests. If something is missing, you are resumed in the same session and told
-what. `DONE` is a claim, not the verdict. A gap you think is wrong is not
-argued round after round: say why and end with `BLOCKED:`. A round in which
-you run no command ends the run as stalled.
+A run goes in **rounds**: the tests are recorded, the gate is run, and a
+reviewer checks the goal's "Done means" against the specs and the tests. The
+reviewer is a fresh agent -- the command stops with `ASK reviewer <brief>`; have
+one answer the brief (its whole prompt: "Read <brief> and do what it says."),
+then run the same command again. If something is missing, the command says what:
+that is your next round's work. `DONE` is a claim, not the verdict. A gap you
+think is wrong is not argued round after round: say why with `--blocked`. A
+round in which you change nothing has stalled: asking again about the same
+state gets the same answer.
 
 ## Reuse before building
 

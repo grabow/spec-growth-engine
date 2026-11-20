@@ -1,568 +1,338 @@
-# The Cockpit, Step by Step
+# The manual: the skills in your harness, and the cockpit
 
-This manual is for someone opening the Spec Growth Engine's cockpit for the first
-time. It builds a small program from nothing -- a number-guessing game on the
-command line -- one button at a time, and says along the way what every button
-does and why it is there. Part 3 lists every menu item and button once more, for
-looking things up.
+> Part of the [Spec Growth Engine](../README.md). The shortest way in is
+> [QUICKSTART.md](QUICKSTART.md); the reference behind this page is
+> [README.md](README.md); the method is in
+> [../spec-growth-engine/](../spec-growth-engine/SPEC-GROWTH-ENGINE.md).
 
-Every screenshot is real: the walkthrough was done in the cockpit, with real
-models behind P, H' and C. Yours will word things differently -- a model never
-writes the same draft twice -- but the steps, the checks and the verdicts are
-the engine's, and they are the same for you.
+Two places, with one job each:
 
-Here you build by hand, with help. To watch an agent build a program on its own
--- one goal, one unsupervised run -- see [QUICKSTART.md](QUICKSTART.md).
+```text
+your agent harness   where the WORK happens: the intent author (the harness's
+(Claude Code + the   agent), and the planner, the coder and the reviewer as
+ plugin)             fresh subagents. Six skills: /sge:goal /sge:run /sge:decide
+                     /sge:extend /sge:check /sge:show
+the cockpit          where you LOOK and DECIDE: the node graph, every spec, the
+(app.py)             gate's reports, the Requests that wait for you. It starts
+                     no run and calls no model.
+```
 
-- [Before you start](#before-you-start)
-- [Part 1 -- The cockpit at a glance](#part-1----the-cockpit-at-a-glance)
-- [Part 2 -- Walkthrough: a number-guessing game](#part-2----walkthrough-a-number-guessing-game)
-- [Part 3 -- Reference: every menu item and button](#part-3----reference-every-menu-item-and-button)
-- [Where to read on](#where-to-read-on)
+Between them sits the engine (`cli.py`): every check, every record, and the
+rule that says whether a run is over. It calls no model either.
 
 ## Before you start
 
-You need Python 3.12, [uv](https://docs.astral.sh/uv/), and for the coder the
-[Codex CLI](https://github.com/openai/codex) (`npm install -g @openai/codex`).
-The models are configured in `cockpit/.env` -- copy `.env.example` (or
-`.env.deepseek.example`) and fill it in; [README.md](README.md#models-endpoints-and-keys-cockpitenv)
-explains every line. Then:
-
 ```sh
-git clone https://github.com/grabow/spec-growth-engine.git
-cd spec-growth-engine/cockpit
-uv sync --group dev
-uv run python app.py
+claude plugin install sge --marketplace grabow/spec-growth-engine
 ```
 
-**Who is who.** The cockpit names the roles with letters, and so does this manual:
+Then start `claude` in the directory of the project you want built. The plugin
+brings the engine with it. If you work from a checkout of the repository
+instead, start it as `claude --plugin-dir /path/to/spec-growth-engine`.
 
-| | Role | Who plays it |
-|---|---|---|
-| **H** | the human architect | you |
-| **P** | the planner | a model: turns what you want into a `SPEC.md` |
-| **C** | the coder | a coding agent (the Codex CLI): implements one node from its spec |
-| **H'** | the reviewer | a second model: reviews drafts, checks the goal |
-| **E** | the engine | no model: validates, measures drift, records tests, accepts what is safe |
-| **I** | the intent author | an agent, in a *run* only (step 18) |
+Nothing else is configured: there is no `.env`, no key and no endpoint. Which
+model plays a role is your harness's setting.
 
-**The idea in three sentences.** A program grows as a graph of `SPEC.md` files --
-one per *node*: the system, its containers, their components -- each stating a
-contract: what it provides, what always holds, how it fails, what the tests must
-prove. The code is coupled to that graph: a deterministic gate checks that every
-file belongs to a node and imports only what its spec declares, and a node is
-`verified` only when tests prove it. You decide what is wanted; models help write
-it down and build it; the engine checks the result.
+## Part 1 -- Who is who
 
-## Part 1 -- The cockpit at a glance
+```text
+H   you             the goal; what is above a node; every HARD change; waivers
+I   the agent you   says what each node is for, in which order the graph grows.
+    talk to         Writes NO spec and NO code.
+P   a subagent      turns one intent into one SPEC.md
+C   a subagent      implements one node from its SPEC.md
+H'  a subagent      checks the goal after every round; briefs a HARD change for
+                    you; in an unsupervised run answers in your place
+E   cli.py          the gate, the tests' record, the change set, the rule
+```
 
-![The cockpit](docs/manual/00-cockpit.png)
-
-| Area | What it is |
-|---|---|
-| **Menus** | On macOS in the system menu bar at the top of the screen, not in the window: *Open, Node, Arch, Spec, Build, Validate, Registry* (Part 3). |
-| **Target node** (top left) | The node everything acts on. Picking one loads its spec into the editor. **Tree...** opens the graph, **Requests** what waits for you. |
-| **Intent box** | What you want, in plain words with examples -- for **Draft ⟶** -- or the change you want -- for **Revise →**. |
-| **Autonomy / Delegation** | Two switches: who clears a spec draft (D0, D1, D2), and whether H' may accept one narrow kind of breaking change in an agent run. |
-| **Guidance** (bottom left) | What just happened, and what to do next. Read it after every action. |
-| **View / Editor** (right) | The spec you work on -- or a report or preview, read-only. |
-| **writes to / Compact / Save** (under the editor) | The node **Save** writes to, and the two buttons that act on what the editor holds. |
+Each subagent is started FRESH for one piece of work, with a brief the engine
+wrote and nothing else -- it has not seen the conversation. You can watch this
+in the harness: the agent runs a command, it prints `ASK planner <a file>`, the
+agent starts a `planner` subagent with the one sentence "Read <the file> and do
+what it says.", and then runs the same command again.
 
 ## Part 2 -- Walkthrough: a number-guessing game
 
-The program: the computer picks a secret number from 1 to 100; the player types
-guesses; the game answers `higher`, `lower` or `correct -- N guesses`. Small enough
-to follow every step, big enough for two components that depend on each other.
-
-### Step 1 -- Lay the floor (Open > New Project...)
-
-A project starts with a *floor*: the root node, the first container with its code
-layout and build manifest, the rules that hold everywhere, and -- if an agent is
-ever to build it -- the goal.
-
-![New Project](docs/manual/02-new-project.png)
-
-- **Target directory** -- an empty directory (here `/tmp/sge-demo/guess`).
-- **System id** -- the name of the root node (`guess`).
-- **What is it?** -- one sentence; it becomes the root's purpose.
-- **First container** -- a deployable unit with its own language and build tool
-  (`game`). **Code layout** decides where its code and tests live -- here
-  Python with uv; the engine writes the matching `pyproject.toml`.
-- **These hold everywhere** -- four rules every project starts with (secrets only
-  from the environment, tests offline, every behaviour tested, errors name their
-  input). Untick what you do not mean.
-- **The four questions** -- what the defaults cannot know: where data lives, whether
-  two instances may run at once, whether the program may use the network, anything
-  else. Answer what applies; P turns each answer into a rule.
-
-Tick **An AGENT will build this** and the goal appears: what the program must do,
-what must always be true, what is out of scope -- one line each, in your words.
-
-![The goal, as typed](docs/manual/03-new-project-goal.png)
-
-**Suggest with P** asks the planner to turn your few lines into a fuller goal.
-It is a proposal in the dialog: read it, change what you mean differently -- it is
-your goal, and nothing is written yet.
-
-![P's proposal](docs/manual/04-new-project-suggested.png)
-
-**Lay the floor** shows the plan first, and writes only when you say yes:
+### Step 1 -- A wish becomes a goal (/sge:goal)
 
 ```text
-This will write:
-
-  /tmp/sge-demo/guess/SPEC.md            the root `guess`
-  /tmp/sge-demo/guess/game/SPEC.md   the container, with its code layout
-  /tmp/sge-demo/guess/ARCHITECTURE.md    6 invariant(s)
-  /tmp/sge-demo/guess/GOAL.md            the goal a run is measured against
-
-and record all of it as the accepted state, so every later change
-is measured against it.
-
-Lay this floor?
+/sge:goal A number-guessing game for the terminal: the program picks a number from
+1 to 100, I guess, it says higher or lower, and counts my guesses.
 ```
 
-The cockpit then opens the new project; Guidance lists what was written, and which
-model plays which role.
+The agent asks what this leaves open -- at most four questions, each with
+options: which stack (it lists the ones a floor can be laid for:
+`python-uv-src`, `java-maven-single`, `node-react`, `rust-cargo`, `freeform`),
+what happens on an input that is no number, whether a game can be played again.
+It does not ask how to split the program into components: that is the run's to
+decide.
 
-![The floor is laid](docs/manual/05-floor-laid.png)
-
-> **The accepted state.** From now on every change to a spec is measured against
-> what was last accepted. A change is SOFT (it only adds, or nobody depends on it
-> yet), HARD (it changes something another node relies on), AUTO (the engine
-> checks it itself) or NONE (prose). What is SOFT the engine accepts; what is HARD
-> is yours.
-
-### Step 2 -- Read the goal (Build > Edit Goal (GOAL.md)...)
-
-![Edit Goal](docs/manual/06-edit-goal.png)
-
-`GOAL.md` is the yardstick a check or an agent run measures the result against.
-It is yours: edit it here, **Save** writes it. Its *Done means* section is the
-method's standard -- every behaviour tested, tests green offline, the gate passing.
-
-### Step 3 -- Create the components (Node > New Node)
-
-Two components: `rules` -- the game itself, testable without a terminal -- and
-`cli` -- the command line that reads guesses and prints answers.
-
-![New Node](docs/manual/07-new-node.png)
-
-**Parent** is where it belongs, **Segment** is the LAST part of its id (`rules`
-under `game` makes `game.rules`), **Kind** is `component`. A new node is an empty
-skeleton; the next step fills it.
-
-### Step 4 -- Draft the rules (Draft ⟶, then Save)
-
-Pick `game.rules` in **Target node**, write in the **Intent box** what it is for --
-with examples, because P derives the acceptance criteria from them -- and press
-**Draft ⟶**:
+Then it shows the goal as lines a reviewer can check, and changes them until you
+say it is yours. Only then it lays the floor (`cli.py init`):
 
 ```text
-The rules of one game, with no terminal. Game(seed) picks a secret whole number
-from 1 to 100 with a random generator seeded by `seed`; game.guess(n) returns
-'higher', 'lower' or 'correct' and counts the guesses in game.guesses; a guess
-that is not a whole number from 1 to 100 raises ValueError naming it, and is not
-counted.
-Examples: Game(7) and Game(7) have the same secret. If the secret is 63:
-guess(50) -> 'higher', guess(75) -> 'lower', guess(63) -> 'correct', guesses == 3.
-guess(0) and guess('x') raise.
+SPEC.md              the root node
+game/SPEC.md         the container, with its code layout
+game/pyproject.toml  the build manifest
+ARCHITECTURE.md      the invariants that hold everywhere
+AGENTS.md            the method, for an agent
+ORCHESTRATOR.md      the intent author's manual, with this project's paths
+GOAL.md              what a run is measured against
+.sge/                the accepted state: every later change is measured against it
 ```
 
-![P's draft](docs/manual/08-draft-rules.png)
+Read `GOAL.md` once more. It is the one document nothing verifies: a sentence
+nobody can check there is worth nothing, and a behaviour nobody wrote down is
+not built -- or is built by accident.
 
-The draft is in the editor -- **not on disk**. Read it. Guidance says what saving
-it would mean -- the *change set* -- and, because the slider stands at **D1**,
-what H' found:
+### Step 2 -- A run (/sge:run)
 
 ```text
-change set game.rules: SOFT (new node)
-  [SOFT] new component boundary under game
-it would provide (3):
-  - Game(seed) builds one game whose secret is a whole number in 1..100 ...
-  - game.guess(n) compares n with the secret and returns 'higher' ...
-  - game.guesses counts the guesses the game has accepted so far.
-next: Codex game.rules -- then Run Tests, the whole build
-
-H' review: APPROVE (confidence 0.72)
-  [-] acceptance: Pin the boundary of 'whole number': add a case for 5.0 ...
-  ...
+/sge:run            at most 5 rounds
+/sge:run 3          at most 3
 ```
 
-The `next:` line says what follows: C codes this node, then the whole build is
-tested. H''s findings are advice; you decide. Edit the draft if you like, then
-press **Save** (under the editor -- *writes to:* names the node it writes):
+What you see, in order:
 
-![Saved](docs/manual/09-saved.png)
+```text
+round --start       the engine: is the project ready? (the goal, the manuals)
+ROUND 1/5           the agent starts working, slice by slice
+draft game.rules    it says what the node is for -> ASK planner -> a subagent
+                    writes the spec's fields -> the same command again builds
+                    SPEC.md and prints the change set
+gate                the specs must pass before any code
+code game.rules     ASK coder -> a subagent implements the node and reports
+test, gate          the tests are recorded as evidence; the gate again
+round --n 1         "how did the round end?" -> the tests and the gate once
+                    more, then ASK reviewer -> a subagent checks GOAL.md against
+                    the specs and the tests
+NEXT ...            something is missing: that is round 2's work -- or
+RUN DONE ...        it is over
+```
 
-`Recorded as accepted by H (you)` -- what you save in the cockpit is accepted as
-you save it.
+The agent's own "done" is a claim. The run is done when the floor is green, the
+reviewer finds no gap, and nothing waits for you.
 
-### Step 5 -- Draft the command line
+How a run ends:
 
-The same for `game.cli`, with its own intent: `guess [--seed N]` plays one game
-with `game.rules`, reads one guess per line, prints the answers. P sees which
-nodes exist and what they provide, so it declares on its own that the command
-line *uses* the rules: `depends_on: [game.rules]`.
+```text
+done        green, no gap, nothing waits
+asking      green, no gap, but something waits for you -> Step 3
+limit       the rounds are used up with gaps still open: they are listed
+blocked     the agent says it cannot go on, and why: yours to read
+unchecked   the reviewer gave no usable answer: the work stands unjudged
+```
 
-![The command line, drafted](docs/manual/10-draft-cli.png)
+### Step 3 -- What waits for you (/sge:decide)
 
-### Step 6 -- Look at the graph (Tree...)
+Three kinds of thing are yours and nobody else's:
+
+```text
+a HARD change        a promise others rely on was changed. It blocks nothing --
+                     the run went on -- but the node and its consumers cannot be
+                     `verified` until you accept it.
+a decision request   a node needs a decision ABOVE it: an invariant for
+                     ARCHITECTURE.md, or the contract of a node the agent may
+                     not grow. The work assumed an answer and says so.
+a waiver             a node asks to deviate from a rule, with a reason and an
+                     expiry.
+```
+
+`/sge:decide` shows them one at a time: what would change (the `+` and `-`
+lines), who is affected, and what the reviewer recommends -- it has a fresh
+subagent write that brief first (`prepare`). You answer Accept, Reject (with a
+reason) or Later, and the answer is recorded under your name. A rejected change
+blocks the gate until the work is taken back: the next run starts with exactly
+that.
+
+The agent never answers for you. `accept`, `reject`, `answer` and `delegate`
+are your acts; it runs them only with your answer in hand.
+
+### Step 4 -- Look at it (/sge:show)
+
+`/sge:show` opens the cockpit on the project.
 
 ![The node graph](docs/manual/11-node-graph.png)
 
-Ownership as grey lines, `depends_on` as a red dashed arrow, the target framed in
-blue. Click a node to make it the target, double-click to load its spec.
+**Tree...** shows the graph: solid lines are ownership, dashed arrows are
+`depends_on`. A click selects a node, a double-click loads its `SPEC.md` into
+the editor. **Requests (n)** is the list `/sge:decide` goes through; you can
+answer there too. **Open > Reload** shows what a round changed -- the window
+does not follow the files by itself.
 
-### Step 7 -- Preview what C will get (Build Context)
+### Step 5 -- Is it done? (/sge:check)
 
-Optional. **Build Context** shows, read-only, exactly what C will be given for the
-target: the architecture, the contracts of everything above it, its own full spec,
-its code so far, and the contracts of what it uses -- nothing else.
+After you answered what waited, or changed something by hand: `/sge:check` is a
+run's last round without the run. The tests, the gate, and on a green floor the
+reviewer against `GOAL.md` -- nothing is changed. It says `DONE`, or names each
+gap with the place it sits (`in game.rules  line 31  "..."`).
 
-![Build Context](docs/manual/12-build-context.png)
+### Step 6 -- What next? (/sge:extend)
 
-### Step 8 -- Let C write the code (Codex)
+A project grows by its goal. `/sge:extend` has the planner propose three to
+five steps -- each with the behaviours it would add -- or takes what you say you
+want. You pick and edit; the lines are APPENDED to `GOAL.md`, and the next
+`/sge:run` is measured against the whole goal, the old statements included. If a
+new line contradicts an old one ("no sound" -- and now sound), the old line is
+yours to change.
 
-Pick `game.rules`, press **Build > Codex**. C builds the context itself, from the
-saved specs, and implements *this node only* -- its code, its tests -- in the
-container's build directory. The output streams into a window of its own; the
-status line says whether C is still working.
+### Step 7 -- The rules that hold everywhere (ARCHITECTURE.md)
 
-![C at work](docs/manual/13-codex.png)
+Invariants reach every node: the planner sees them with every spec, the coder
+with every node. What you want decided before any code, write there (cockpit:
+**Arch > Edit Arch**, or any editor) -- or in `GOAL.md`. A run is unattended and
+cannot ask at the moment a question comes up; what is still open when it starts
+is asked afterwards.
 
-C reports what it changed and how it verified it -- here 17 tests, the gate
-passing. Then the same for `game.cli`.
-
-### Step 9 -- Build and test (Run Tests)
-
-**Build > Run Tests** runs the project's tests -- the whole build, not one node --
-and records the verdict as *test evidence*: a node is only `verified` with a
-passing record.
-
-![Run Tests](docs/manual/14-run-tests.png)
-
-### Step 10 -- Check the structure (Validate > Gate)
-
-**Validate** checks the spec side: does every spec fit the graph? **Drift** checks
-the code side: does every file belong to exactly one node, and does code import
-only what its spec declares? **Gate** runs both -- the same check the git hook
-runs -- and on a pass the engine accepts every pending SOFT change, each shown
-with its diff.
-
-![The gate](docs/manual/17-gate.png)
-
-### Step 11 -- Does it meet the goal? (Build > Check Goal (GOAL.md))
-
-The tests pass and the gate passes -- but is the program what `GOAL.md` asks for?
-**Check Goal** answers that without an agent: E runs the tests and the gate, and
-on a green floor H' reads the goal against the result. Guidance shows which step
-it is in and for how long, because the call to H' can take a minute:
-
-![Check Goal, working](docs/manual/18-check-running.png)
-
-Here it found three gaps:
-
-![Check Goal: three gaps](docs/manual/19-check-result.png)
+### Step 8 -- The two switches
 
 ```text
-CHECK     GAPS -- the floor is green, but H' names 3 gap(s) against GOAL.md
-gap       Nothing is kept between runs -- no test would fail if a run wrote,
-          cached or reused state between runs
-  in      GOAL.md  line 25  "Nothing is kept between runs: no file, no cache, ..."
-gap       Nothing ever touches the network -- no test would fail if the game
-          reached the network at run time
-  in      GOAL.md  line 27  "Nothing ever touches the network, at run time ..."
-gap       the game "asks for a guess" and "prints `no correct guess` and exits
-          with status 1" -- game.cli's contract states neither
-  in      GOAL.md  line 17  "it prints `no correct guess` and exits with status 1"
-  in      game.cli  line 11  "Answers are exactly 'higher', 'lower' and ..."
+the delegation   off (default): every HARD change waits for you.
+                 on: the reviewer may accept ONE narrow kind itself -- a
+                 breaking change to a component's contract, once the engine
+                 finds the node and every consumer tested after it. You confirm
+                 or overrule each one afterwards. Zones (`protected: true`),
+                 containers and ARCHITECTURE.md stay yours.
+                 `cli.py delegate ROOT on`, or the switch in the cockpit.
+unsupervised     /sge:run unsupervised -- needs the delegation on. Between
+                 rounds the reviewer answers the decision requests in your
+                 place, each as an ADR in ARCHITECTURE.md that waits for your
+                 review: accept it to keep it, reject it to take it back.
 ```
 
-Each gap says **where it sits** -- the file, the line, the words. The `in` lines are
-links: a click opens the place, the words marked:
+Whatever they say, the gate runs and blocks: a switch delegates judgement, it
+never lowers the floor.
 
-![A gap's place, opened](docs/manual/19b-gap-opened.png)
+### Step 9 -- By hand, when you want to
 
-The verdicts: **done** (nothing missing, nothing waiting), **gaps** (with the list),
-**asking** (something waits for you in Requests), **red** (tests or gate fail --
-H' is not even asked), **unchecked** (H' not reachable).
+Nothing forces a run. You can tell the agent, node by node, what you want
+("draft a component game.score under game that keeps the best result"), and it
+asks the planner and the coder for exactly that. Or write a spec yourself: load
+it in the cockpit, edit, **Save** -- a HARD change asks before it is written --
+and **Validate > Gate**. The gate, drift and the test evidence need no agent at
+all.
 
-### Step 12 -- Close the gaps (Revise →, Save, Codex Affected)
+## Part 3 -- Reference
 
-All three gaps are in the command line's contract and tests. Pick `game.cli`,
-write the change in the **Intent box**, press **Revise →**:
+### The skills
 
 ```text
-Close the three gaps Check Goal named. (1) The game asks for a guess: before each
-read it prints the one line 'guess (1-100):'. (2) When standard input ends before
-the correct guess it prints 'no correct guess' and exits with status 1 -- add both
-lines to what the contract promises. (3) Add acceptance criteria with tests that
-would fail if a whole game wrote, cached or kept a file between runs, or opened a
-network connection. Nothing else changes.
+/sge:goal [wish]            a wish -> questions -> GOAL.md + the floor
+/sge:run [N] [unsupervised] the intent author, in at most N rounds (default 5)
+/sge:decide [answer]        what waits for you, one at a time; records the answer
+/sge:extend [wish]          a met goal: proposals, your choice, appended
+/sge:check                  does it meet GOAL.md, as it stands?
+/sge:show                   open the cockpit on the project
 ```
 
-![Revise](docs/manual/21-revise.png)
-
-Revise changes the *saved* spec and keeps everything the request does not touch.
-P says in a note what it changed and why, and the change set shows it entry by
-entry -- `-` before, `+` after, each part under its gate:
+Which model plays a role: the intent author is the session's (`claude --model
+...`). For the three subagents you may say it per call -- `planner=`, `coder=`,
+`reviewer=` with the harness's short names:
 
 ```text
-P's note: Additive. Adds the 'guess (1-100):' prompt and the 'no correct guess'
-end-of-input answer as new `provides` entries, and adds acceptance criteria ...
-
-change set game.cli: SOFT
-  [SOFT] provides added (2)
-  [SOFT] acceptance_criteria changed (test evidence for the old criteria no
-         longer proves the new ones)
-what changed (- before, + after; each part under its gate ...):
-  [SOFT] provides
-    + The prompt -- the line 'guess (1-100):' on standard error, ...
-    + The end-of-input answer -- the line 'no correct guess' ... exit status 1.
-  [SOFT] acceptance_criteria
-    + Driven as a subprocess ..., a whole game writes and keeps no file. ...
-    + A whole game run with network access denied ... still completes ...
-next: Codex game.cli -- then Run Tests, the whole build
+/sge:run 3 planner=fable coder=sonnet reviewer=opus
+/sge:check reviewer=opus
 ```
 
-**Save**, then **Build > Codex Affected...**: C codes the node *and whoever uses
-it*, dependencies first, then runs the tests and the gate -- the change set's
-`next:` line, done for you. It shows the list before it starts:
+Unnamed, the planner and the coder run on the session's model and the reviewer
+on `opus` (its definition asks for it, so that it is not the model whose work
+it judges -- unless the session itself runs on Opus).
+
+### The cockpit: the main window
 
 ```text
-C implements, one after the other:
-  1. game.cli
-then the tests -- the whole build -- and the gate. It stops at the first node C
-fails on.
+Target node    pick a node: its SPEC.md is loaded into the editor (an unsaved
+               edit there is not thrown away unasked)
+Tree...        the node graph: zoom, collapse, both edge types
+Requests (n)   what waits for you; the count is there as soon as a project opens
+Delegation     the switch: may H' accept HARD changes in its scope?
+Guidance       what the last action said
+View / Editor  a spec, a report, a preview; Save writes the spec of the node
+               the bar names
 ```
-
-![Codex Affected](docs/manual/22-codex-affected.png)
-
-> **Why not just Codex?** For one node it is the same. When you change what
-> others use -- say a function of `game.rules` -- Codex Affected codes
-> `game.rules`, then `game.cli`, which calls it, in that order.
-
-### Step 13 -- Check again, until it is done
-
-**Check Goal** once more: the three gaps are closed -- and H', reading again, names
-a smaller new one (without `--seed`, no test shows that the secret really varies).
-That is normal: a check reads the whole goal every time. The same loop again --
-Revise `game.cli`, Save, Codex Affected, Check Goal -- and:
-
-![Done](docs/manual/23b-check-done.png)
-
-```text
-CHECK     DONE -- the tests and the gate pass, H' finds no gap, nothing waits for you
-H' says   The floor is green (47 tests pass, gate passes, no warnings). Both
-          components (game.rules, game.cli) are implemented, their contracts state
-          every promise GOAL.md makes ... The goal is met.
-```
-
-The game is finished: `uv run --project game guess --seed 7` in the project.
-
-### Step 14 -- What waits for you (Requests)
-
-**Requests** (the button shows the count) lists everything only you may decide:
-a node asking for a decision above it (a new rule in `ARCHITECTURE.md`, a change
-to another node's contract), a requested waiver, a HARD change an agent left
-pending. In this walkthrough nothing waited -- every change was yours or SOFT.
-
-![Requests](docs/manual/20-requests.png)
-
-### Step 15 -- Keep specs short (Compact)
-
-Specs written over many revisions grow. **Compact** (under the editor) asks P to
-say the target's saved spec in fewer words: every promise kept, what is said twice
-merged, what `ARCHITECTURE.md` already says dropped. Like a draft it lands in the
-editor, unsaved:
-
-![Compact](docs/manual/24-compact.png)
-
-```text
-Compacted draft for `game.rules` is in the editor: 55 -> 50 lines. Not saved --
-read it against the change set below, then 'Save'.
-Every provides name is still there.
-
-change set game.rules: HARD (breaking)
-  [HARD] breaking: provides removed or reworded: Game(seed) -- builds a game
-         whose secret ... -- consumed by game.cli
-  ...
-```
-
-Notice **HARD**: compacting *rewords* promises, and the engine reads contracts as
-text -- a reworded promise that another node uses counts as broken until you look
-at it. Read the `-`/`+` pairs; if nothing changed in substance, Save and accept.
-(The Intent box is not used by Compact; it still holds the last request.)
-
-### Step 16 -- Find things (Find in Specs, Cmd+F)
-
-**Spec > Find in Specs...** (Cmd+Shift+F) searches `GOAL.md`, `ARCHITECTURE.md`
-and every spec at once; a double-click opens a hit with the words marked.
-
-![Find in Specs](docs/manual/25-find-in-specs.png)
-
-**Cmd+F** (Ctrl+F) finds in the text you are in -- every match marked, Enter for
-the next:
-
-![Cmd+F](docs/manual/27-find-box.png)
-
-### Step 17 -- Rename a node (Node > Rename Node...)
-
-You type the new last part of the id; the plan comes before anything moves:
-
-```text
-game.cli  ->  game.console
-
-1 SPEC.md file(s) move, 2 are rewritten (id, parent, depends_on, children).
-The code stays where it is.
-
-Rename?
-```
-
-Every reference follows -- the parent's children, `depends_on` of every user --
-and so do the accepted state and the test evidence: a rename moves no promise.
-The code stays where it is; rename it too by revising the globs and letting C
-move it. (In this walkthrough the answer was no.)
-
-### Step 18 -- Let an agent build it (Build > Start Run...)
-
-Everything above was done by hand, one button at a time. A *run* hands the
-building to an agent: I reads `GOAL.md`, drafts specs through P and code through
-C, and after every round E measures and H' checks the goal -- until it is done,
-or something waits for you.
-
-![Start a run](docs/manual/28-start-run.png)
-
-**At most** caps the rounds. **on** stops when something only you may decide comes
-up; **unsupervised** lets H' answer such requests for you between rounds (every
-answer stays yours to review) and needs the delegation on. The run's window shows
-every step; closing it only hides it (**Build > Show Run Window** brings it back).
-
-### Step 19 -- The rules that hold everywhere (Arch > Edit Arch)
-
-`ARCHITECTURE.md` holds the invariants of the whole project, its quality goals and
-its decisions (ADRs). It reaches every node through its context. **Edit Arch**
-loads it into the editor, **Save Arch** writes it.
-
-### Step 20 -- The two switches
-
-![The switches](docs/manual/30-switches.png)
-
-- **Autonomy (the draft gate)** -- who clears a spec *draft* in the cockpit:
-  **D0** you alone; **D1** you, with a second opinion from H' (the default, used
-  throughout this walkthrough); **D2** H' may save a small (SOFT) draft itself.
-  A HARD change is yours at every setting.
-- **Delegation** -- per project, off by default. On, H' may accept one narrow kind
-  of HARD change in an agent run: a breaking change to a component contract whose
-  consumers are all migrated.
-
-## Part 3 -- Reference: every menu item and button
-
-### The main window
-
-| Control | What it does |
-|---|---|
-| **Target node** | The node everything else acts on. Picking one loads its `SPEC.md` into the editor -- unless the editor holds a spec nobody saved; then it asks first. |
-| **Tree...** | Opens the node graph (also *Node > Show Tree*). |
-| **Requests (n)** | Everything waiting for *you*: decision requests, waivers, pending HARD changes. |
-| **Intent box** | What you want, in plain language with examples -- for Draft -- or the change you want -- for Revise. |
-| **Draft ⟶** | P writes a fresh `SPEC.md` for the target from the intent. The draft lands in the editor, not on disk. |
-| **Revise →** | P changes the target's *saved* spec as the Intent box asks, keeping everything it does not mention (and the status); a field you ask it to remove, it removes. P's note on what it changed and why appears above the change set. |
-| **Autonomy slider (D0 / D1 / D2)** | The draft gate: who clears a spec draft -- you alone, you with a second opinion from H', or, for a small (SOFT) change, H' itself. |
-| **Delegation** | Per project, off by default. On, H' may accept one narrow kind of HARD change in a *run*. |
-| **Guidance** | What just happened and what to do next. Every action writes here. |
-| **View / Editor** | The spec you work on -- or a report (Validate, Drift, Gate) or a preview (Build Context), read-only. |
-| **writes to:** | The node Save writes to -- always the target. |
-| **Compact** | P says the target's saved spec in fewer words; a draft, with a warning if a promise went missing. |
-| **Save** | Writes the editor to the target's `SPEC.md`. A HARD change asks first, with the change set in front of you. What you save is accepted -- by you -- as you save it. |
-
-Keyboard: **Cmd+F** (Ctrl+F) finds in the text that has the focus; **Cmd+Shift+F**
-(Ctrl+Shift+F) is *Find in Specs*.
 
 ### Open
 
-| Item | What it does |
-|---|---|
-| **Open** | Open another project: pick the directory that holds its root `SPEC.md`. |
-| **New Project...** | Lay the floor of a new project in an empty directory (step 1). Nothing is written until you confirm the plan. |
-| **New Project Like...** | The same floor again, in a new directory: the answers an earlier project was laid with, and its `GOAL.md` as it reads now. |
-| **Refresh Manuals** | Writes `AGENTS.md` and `ORCHESTRATOR.md` -- the manuals an agent run reads -- again from the method's templates. |
-| **Reload** | Reads every `SPEC.md` from disk again (after you changed files outside the cockpit). |
+```text
+Open                 another project directory
+New Project...       lay a floor: root, container, invariants, manuals, GOAL.md
+New Project Like...  the floor another project was laid with, in a new directory
+Refresh Manuals      render AGENTS.md and ORCHESTRATOR.md again from the templates
+Reload               read the files again -- after a round
+```
 
 ### Node
 
-| Item | What it does |
-|---|---|
-| **Show Tree** | The node graph (step 6). Click selects, double-click loads; Reload Graph, Expand All / Collapse All, zoom (− + Fit 100%), Load SPEC, Build Context. |
-| **New Node** | A new node under a parent: the LAST part of the id, and the kind -- system, container or component (step 3). A container also gets a code layout. |
-| **Rename Node...** | A new last id part for the target; the plan first (step 17). |
-| **Delete Node** | Removes the target's `SPEC.md` (a subtree only if you confirm). Nodes that still depend on it are named. |
+```text
+Show Tree        the node graph
+New Node         an empty skeleton under a parent (a container also picks its
+                 code layout and gets its build manifest)
+Rename Node...   the plan first: which ids change, which files move
+Delete Node      the SPEC.md; a subtree only when you confirm it
+```
 
 ### Arch
 
-| Item | What it does |
-|---|---|
-| **Edit Arch** | `ARCHITECTURE.md` into the editor (step 19). |
-| **Save Arch** | Writes the editor to `ARCHITECTURE.md`. |
+```text
+Edit Arch / Save Arch   ARCHITECTURE.md in the editor
+```
 
 ### Spec
 
-| Item | What it does |
-|---|---|
-| **Load Spec** | The target's `SPEC.md` into the editor (picking the target does this already). |
-| **Save Spec** | The same as the **Save** button. |
-| **Compact Spec** | The same as the **Compact** button (step 15). |
-| **Find in Specs...** | Words in `GOAL.md`, `ARCHITECTURE.md` and every `SPEC.md` at once (step 16). |
+```text
+Load Spec / Save Spec   the target's SPEC.md; Save computes the change set and
+                        asks before a HARD one
+Find in Specs...        words in every spec, GOAL.md and ARCHITECTURE.md
+                        (Cmd+Shift+F); Cmd+F finds in the text that has the focus
+```
 
 ### Build
 
-| Item | What it does |
-|---|---|
-| **Build Context** | A read-only preview of what C gets for the target (step 7). |
-| **Codex** | C implements the target -- only the target -- from that context, built fresh from the saved specs (step 8). In its window, *Ask Codex* sends a follow-up. |
-| **Codex Affected...** | C implements the target and whoever uses it, dependencies first, then the tests and the gate (step 12). |
-| **Run Tests** | The project's tests, the whole build; the verdict is recorded as test evidence (step 9). |
-| **Edit Goal (GOAL.md)...** | The goal, in an editor; *Suggest with P* proposes a fuller one (step 2). |
-| **Check Goal (GOAL.md)** | E runs the tests and the gate, H' checks the result against `GOAL.md` -- no agent, nothing changed (step 11). |
-| **Start Run...** | An agent grows the project from `GOAL.md`, in rounds (step 18). |
-| **Show Run Window** | The window of the run in progress -- or of the last one. |
+```text
+Build Context           a read-only preview of what C gets for the target
+Run Tests               the tests at the target's build root, recorded as evidence
+Edit Goal (GOAL.md)...  the goal in an editor; only Save writes it
+```
 
 ### Validate
 
-| Item | What it does |
-|---|---|
-| **Requests...** | The same as the **Requests** button (step 14). |
-| **Validate** | The spec side: every `SPEC.md` parses and fits the graph -- parents, dependencies, cycles, waivers, requests, an earned status. |
-| **Drift** | The code side: every file has exactly one owner, and code imports only what its spec declares. |
-| **Gate** | Validate and Drift together -- the commit gate; on a pass E accepts every change at SOFT or below, each shown with its diff (step 10). |
-| **Generate Index** | Writes `project.index.json`: the graph, the capabilities, the edges and the evidence, for tools. |
-| **Install Git Hook** | Runs the gate on every `git commit` in the project. |
+```text
+Requests...        the same window as the button
+Validate           the spec-side structure
+Drift              code vs. declared depends_on; orphans
+Gate               both -- the commit gate; on a pass E clears SOFT changes and
+                   shows each with its diff
+Generate Index     project.index.json
+Install Git Hook   the gate as a pre-commit hook
+```
 
 ### Registry
 
-| Item | What it does |
-|---|---|
-| **Find Capability** | Before you build something: does a node already provide it? |
-| **Duplicates** | Nodes that probably provide the same thing twice. |
-| **Claim Capability** | Records that you are about to build a capability, so a second claim on it is noticed. |
+```text
+Find Capability    what already exists that could be reused
+Duplicates         probable duplicate capabilities, for your judgement
+Claim Capability   say you are about to build one, so two slices do not
+```
 
 ### The Requests window
 
-| Button | What it does |
-|---|---|
-| **Grant...** | Grant a requested waiver: an owner and an expiry -- only you grant. |
-| **Accept (record ADR)** | Accept a decision request aimed at `ARCHITECTURE.md`: written there as a dated decision. |
-| **Open target** | Load the node a decision request wants changed, with the change prepared in the Intent box for Revise. |
-| **Resolved** | You changed the target yourself: remove the request. |
-| **Prepare (H')** | H' writes a brief for a pending HARD change: what changes, whom it reaches. |
-| **Accept change** | Accept a pending HARD change: it becomes the accepted state. |
-| **Reject...** | Reject a request or a HARD change, with a reason the agent will read. |
+```text
+waiver                    Grant... (owner, expiry)  |  Reject
+decision -> ARCHITECTURE  Accept (recorded as an ADR)  |  Reject
+decision -> a node        Open target (edit the contract, Save)  |  Resolved  |  Reject
+HARD change               Accept change  |  Reject... (a reason)
+accepted by H'            Accept change (confirm)  |  Reject... (overrule)
+```
+
+The brief for a HARD change is shown when one was prepared; the cockpit does not
+ask for one -- `/sge:decide` does, and so does the end of every run.
 
 ## Where to read on
 
-- [README.md](README.md) -- the cockpit's full manual: every mechanism, every file.
-- [../spec-growth-engine/SPEC-GROWTH-ENGINE.md](../spec-growth-engine/SPEC-GROWTH-ENGINE.md)
-  -- the method: nodes, contracts, gates, the lifecycle.
+- [README.md](README.md) -- every command, the change set, drift, test evidence.
 - [../spec-growth-engine/AUTONOMY.md](../spec-growth-engine/AUTONOMY.md) -- the
-  switches, agent runs, and what is delegated to whom.
+  switches, how a role is reached, and what remains a matter of trust.
+- [../spec-growth-engine/LIFECYCLE.md](../spec-growth-engine/LIFECYCLE.md) --
+  how a graph grows: slices, and why a guessed skeleton is the failure.
+- [../PLUGIN.md](../PLUGIN.md) -- the plugin itself.

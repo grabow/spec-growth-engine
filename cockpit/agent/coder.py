@@ -1,19 +1,18 @@
-"""Coding agent (role C): implement a node within its context bundle.
+"""The coder (role C): implement one node within its context bundle.
 
-C runs as a `codex exec` agent on its own endpoint (SGE_CODER_BASE_URL /
-_API_KEY / _MODEL in cockpit/.env; agent/codex_cli.command builds the argv and
-the environment that carries the key). The caller streams stdout (see app.py)
-so the UI stays responsive.
+C is a subagent of the harness: `task` is the brief it gets -- the bundle E
+assembled (engine/context.py: the node's spec, the contracts it depends on, its
+own code, ARCHITECTURE.md), where to work, and the rules of the job. It works in
+the project itself and reports what it did (agent/brief.ask_text).
 
-Build-root detection (Model B): the agent runs in the nearest ancestor directory
-that holds a build manifest (pom.xml / pyproject.toml / Cargo.toml / package.json
-/ pubspec.yaml / Gradle), so `mvn` / `uv` / `cargo` / `npm` / `flutter` work even
-when the target node is a sub-package. For loose scripts (no manifest) it runs in
-the node's own directory.
+Build-root detection (Model B): C works in the nearest ancestor directory that
+holds a build manifest (pom.xml / pyproject.toml / Cargo.toml / package.json /
+pubspec.yaml / Gradle), so `mvn` / `uv` / `cargo` / `npm` / `flutter` work even
+when the target node is a sub-package. For loose scripts (no manifest) it is the
+node's own directory.
 """
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 
 # Build manifests that mark a project/build root, per ecosystem.
@@ -29,17 +28,22 @@ BUILD_MANIFESTS = {
 
 _TASK = (
     "\n\n# TASK\n"
-    "Implement the target node ONLY within the context above (its `code` globs). "
-    "Build the active path for real (no fakes on it). You are running in the build "
-    "root, so use the project's tool (mvn / uv / cargo / gradle / npm / flutter) to "
-    "build and test. Update the node's SPEC.md in the SAME commit (contract / "
-    "depends_on). Do not touch files outside the target node's scope.\n"
+    "You are C, the coder. Implement the target node ONLY within the context above "
+    "(its `code` globs). Build the active path for real (no fakes on it). Work in the "
+    "build root named above and use the project's tool (mvn / uv / cargo / gradle / "
+    "npm / flutter) to build and test: the node's tests must be green when you stop. "
+    "Update the node's SPEC.md in the SAME step (contract / depends_on / status). Do "
+    "not touch files outside the target node's scope. If the spec cannot be met as "
+    "written, do not bend the code to hide it: say so in your report.\n"
     "MEMORY: if you discover durable operational knowledge while building or testing "
     "(tool paths, setup steps, error workarounds), append a brief note to `AGENT-NOTES.md` "
     "in the build root so future runs are faster. AGENT-NOTES.md is a SPEED-UP ONLY -- not "
     "a spec, not a contract; never put intent there. Durable toolchain decisions "
     "(language, build tool) belong in ARCHITECTURE.md instead."
 )
+
+REPORT = ("a short report: the files you created or changed, the test command you ran "
+          "and its last line, and anything in the spec you could not meet as written")
 
 
 def find_build_root(start_dir: str | Path, project_root: str | Path | None) -> Path:
@@ -73,66 +77,10 @@ def build_root_for_node(node: dict, project_root: str) -> Path:
     return find_build_root(start, project_root)
 
 
-_FOLLOWUP = (
-    "\n\n# FOLLOW-UP\n"
-    "Above is the original context, YOUR PREVIOUS OUTPUT, and a new message from the "
-    "human. `codex exec` is single-shot, so this is a fresh run with the prior "
-    "conversation replayed for context. Address the new message. Change code only if "
-    "it requires it (same rules as the original task); if it is only a question, "
-    "answer it and do NOT modify files."
-)
-
-
-def command() -> tuple[list[str], dict]:
-    """(argv, environment) for C on its endpoint. Raises RuntimeError naming what
-    cockpit/.env still lacks for the coder."""
-    from . import codex_cli
-    return codex_cli.command("coder")
-
-
-def run_prompt(
-    prompt: str, cwd: str | None = None, command: list[str] | None = None,
-    env: dict | None = None,
-) -> subprocess.Popen:
-    """Low-level: launch C with `prompt` at `cwd`; streamable Popen.
-
-    `command` is the argv (agent/codex_cli.command), `env` replaces the
-    environment -- the role's key is there, and only there. stdin is /dev/null:
-    `codex exec` WAITS on an open stdin, and started from a pipe it hung until
-    killed."""
-    cmd = list(command or [])
-    if not cmd:
-        raise ValueError("no command for the coder (agent/codex_cli.command)")
-    return subprocess.Popen(
-        cmd + [prompt],
-        cwd=cwd,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        env=env,
-    )
-
-
-def implement(
-    bundle: str,
-    node_id: str,
-    node: dict | None = None,
-    project_root: str | None = None,
-    command: list[str] | None = None,
-    env: dict | None = None,
-) -> subprocess.Popen:
-    """Launch the coding agent in the node's build root; returns a streamable Popen."""
+def task(bundle: str, node_id: str, node: dict | None = None,
+         project_root: str | None = None, instruction: str | None = None) -> str:
+    """C's brief: the bundle, where to work, the intent author's instruction if
+    there is one, and the rules of the job."""
     cwd = str(build_root_for_node(node, project_root)) if (node and project_root) else None
-    prompt = f"{bundle}\n\n(Target node: {node_id}; working dir: {cwd}){_TASK}"
-    return run_prompt(prompt, cwd, command, env)
-
-
-def followup_prompt(bundle: str, node_id: str, prior_output: str, message: str) -> str:
-    """Compose a continuation prompt: original context + prior output + new message.
-    `codex exec` has no session, so the conversation is replayed as one prompt."""
-    return (
-        f"{bundle}\n\n(Target node: {node_id})\n\n"
-        f"# YOUR PREVIOUS OUTPUT\n{prior_output or '(none yet)'}\n\n"
-        f"# NEW MESSAGE FROM HUMAN\n{message}{_FOLLOWUP}"
-    )
+    said = f"\n\n# INSTRUCTION FROM THE INTENT AUTHOR\n{instruction}" if instruction else ""
+    return f"{bundle}{said}\n\n(Target node: {node_id}; build root: {cwd}){_TASK}"

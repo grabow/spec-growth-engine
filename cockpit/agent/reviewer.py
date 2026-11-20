@@ -1,116 +1,18 @@
-"""Draft reviewer (role H', the architect's deputy), on its own endpoint
-(SGE_REVIEWER_* in cockpit/.env).
+"""The reviewer (role H', the architect's deputy): what only judgement can say.
 
-At the SOFT gate after Draft, this gives a second, skeptical opinion on the
-planner's SPEC.md -- judging what the DETERMINISTIC engine cannot: contract
-altitude, intent placement, testable acceptance criteria, reuse, and whether the
-contract actually covers the human's stated intent.
+  check_goal          is anything GOAL.md asks for still missing?      a round, check
+  brief_hard_change   the homework for a pending HARD change           prepare, decide
+  answer_request      a decision request, answered in H's place        an unsupervised run
 
-It is ADVISORY (D1): findings are shown, the human still decides Save. The
-deterministic gates (validate/drift/lifecycle) remain the hard floor and run
-regardless -- H' never waves through a structurally broken spec. No API key ->
-returns None (the feature degrades, drafting still works).
+Each builds the question from facts the ENGINE computed and reads the answer
+through agent/brief.py: a subagent of the harness, started with the brief and
+nothing else -- it has seen neither the work nor what its author says about it.
+The deterministic gates (validate / drift / lifecycle) stay the floor and run
+regardless: H' never waves through a structurally broken spec.
 """
 from __future__ import annotations
 
-from .llm import _call_tool, _client, reviewer_model
-
-_REVIEW_TOOL = {
-    "type": "function",
-    "function": {
-        "name": "emit_review",
-        "description": "Review a drafted SPEC.md against the human's intent and the architecture.",
-        "parameters": {
-            "type": "object",
-            "required": ["verdict", "confidence", "findings"],
-            "properties": {
-                "verdict": {"type": "string", "enum": ["approve", "revise", "reject"]},
-                "confidence": {"type": "number", "description": "0.0 .. 1.0"},
-                "findings": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "required": ["severity", "area", "message"],
-                        "properties": {
-                            "severity": {"type": "string", "enum": ["blocker", "suggestion"]},
-                            "area": {
-                                "type": "string",
-                                "description": "contract|placement|acceptance|depends_on|code|"
-                                "secrets|verification|reuse|intent",
-                            },
-                            "message": {"type": "string", "description": "One concise, actionable line."},
-                        },
-                    },
-                },
-            },
-        },
-    },
-}
-
-_GUIDE = (
-    "You are H', the architect's reviewer. Critique the planner's SPEC.md draft. "
-    "Do NOT re-check things the deterministic engine already enforces (YAML, graph "
-    "structure, import drift, status evidence). Judge what only review can:\n"
-    "- altitude: contract is WHAT (outward promise), not HOW (that is design);\n"
-    "- placement: this feature/behaviour belongs on THIS node, not its container/child;\n"
-    "- acceptance_criteria: concrete and testable, derived from the intent; no TODO;\n"
-    "- depends_on: usage only (never parent/ancestor/child);\n"
-    "- code globs: into the code tree per the container's layout, never empty for a component;\n"
-    "- secrets/verification: per ARCHITECTURE.md; offline-safe tests;\n"
-    "- reuse: does it duplicate an existing capability (see registry)?;\n"
-    "- intent fidelity: does the contract actually cover what the human asked?\n"
-    "Be concise; each finding one actionable line. Use verdict 'approve' if only "
-    "minor suggestions, 'revise' if a blocker is fixable in place, 'reject' if the "
-    "draft is off-target. Call emit_review."
-)
-
-
-def review_draft(
-    intent: str,
-    spec: str,
-    architecture: str = "",
-    registry: list[dict] | None = None,
-    model: str | None = None,
-) -> dict | None:
-    """Return {verdict, confidence, findings:[{severity, area, message}]}, or None
-    without an API key (the feature is off) or without a usable answer. Raises
-    RuntimeError, with the reason, when the provider refuses or the answer is
-    cut off."""
-    try:
-        client = _client("reviewer")
-    except RuntimeError:
-        return None
-
-    caps = "\n".join(
-        f"- {c['node']}: {c.get('provides', [])}" for c in (registry or [])
-    ) or "(none)"
-    prompt = (
-        f"{_GUIDE}\n\n"
-        f"HUMAN INTENT:\n{intent}\n\n"
-        f"DRAFTED SPEC.md:\n{spec}\n\n"
-        f"ARCHITECTURE.md:\n{architecture or '(none)'}\n\n"
-        f"EXISTING CAPABILITIES (for reuse):\n{caps}"
-    )
-    data, _ = _call_tool(client, _REVIEW_TOOL, prompt, model=model or reviewer_model(),
-                         role="reviewer")
-    if not data:
-        return None
-    findings = []
-    for f in data.get("findings", []):
-        if isinstance(f, dict) and f.get("message"):
-            findings.append({
-                "severity": f.get("severity", "suggestion"),
-                "area": f.get("area", ""),
-                "message": str(f["message"]),
-            })
-    return {
-        "verdict": data.get("verdict", "revise"),
-        "confidence": data.get("confidence"),
-        "findings": findings,
-    }
-
-
-# ---- assisted HARD (AUTONOMY.md 5c): prepare a decision, never take it ----------
+from .brief import _call_tool, _client, reviewer_model
 
 _BRIEF_TOOL = {
     "type": "function",
@@ -168,11 +70,9 @@ def brief_hard_change(
     model: str | None = None,
 ) -> dict | None:
     """Return {recommendation, confidence, summary, risks, alternatives, model},
-    or None for an answer without a usable brief. Raises RuntimeError when H' is
-    UNAVAILABLE (no API key, the provider refuses, the answer is cut off) -- with
-    the reason, because "unavailable" alone sent nobody to the expired key. Advisory:
-    engine.assist stores the brief, H decides."""
-    client = _client("reviewer")   # RuntimeError without a key
+    or None for an answer without a usable brief. Raises agent.brief.Ask until
+    H' has answered. Advisory: engine.assist stores the brief, H decides."""
+    client = _client("reviewer")
     prompt = (
         f"{_BRIEF_GUIDE}\n\n"
         f"CHANGE SET (computed by the engine):\n{report}\n\n"
@@ -269,12 +169,12 @@ _GOAL_GUIDE = (
 
 
 def check_goal(task: str, facts: str, previous: list[str] = (),
-               model: str | None = None) -> dict | None:
+               model: str | None = None, key: str | None = None) -> dict | None:
     """Return {gaps, waiting, closed, summary, model} -- no gap and nothing waiting
     means the goal is met; `waiting` is what only H can move (a gap the intent
     author cannot close is not sent back to it) -- or
-    None for an answer without a usable check. Raises RuntimeError when H' is
-    UNAVAILABLE (no API key, the provider refuses, the answer is cut off). It sees
+    None for an answer without a usable check. Raises agent.brief.Ask until H'
+    has answered. It sees
     the task and E's facts, not what the intent author said about its own work:
     nobody marks their own work, and the judge is not primed by the claim.
 
@@ -284,7 +184,7 @@ def check_goal(task: str, facts: str, previous: list[str] = (),
     Given them, it must say of each whether it is closed before it looks for new
     ones -- so progress is visible and a new finding has to stand next to the old."""
     from engine.assist import _items   # a list sent as a JSON string, as GLM does
-    client = _client("reviewer")   # RuntimeError without a key
+    client = _client("reviewer")
     prompt = (
         f"{_GOAL_GUIDE}\n\n"
         f"GOAL.md:\n{task}\n\n"
@@ -292,8 +192,10 @@ def check_goal(task: str, facts: str, previous: list[str] = (),
         + ("\n\nGAPS YOU NAMED AFTER THE PREVIOUS ROUND (answer for each):\n"
            + "\n".join(f"- {g}" for g in previous) if previous else "")
     )
+    # `key` binds the answer to the state the floor was measured on (rounds.py):
+    # the facts carry a test run's timings, and no two runs print the same
     data, _ = _call_tool(client, _GOAL_TOOL, prompt, model=model or reviewer_model(),
-                         role="reviewer")
+                         role="reviewer", **({"key": key} if key else {}))
     if not data:
         return None
     gaps = _items(data.get("gaps"))
@@ -368,10 +270,10 @@ def answer_request(request: dict, asker: str, asker_spec: str, target_text: str,
                    task: str = "", architecture: str = "",
                    model: str | None = None) -> dict | None:
     """Return {decision: accept | reject, reason, confidence, model}, or None for an
-    answer without a usable decision. Raises RuntimeError when H' is UNAVAILABLE,
-    as the other calls do. It decides the proposal as worded and authors nothing
+    answer without a usable decision. Raises agent.brief.Ask until H' has
+    answered, as the other calls do. It decides the proposal as worded and authors nothing
     new; engine.unsupervised records the answer, and H reviews it."""
-    client = _client("reviewer")   # RuntimeError without a key
+    client = _client("reviewer")
     prompt = (
         f"{_ANSWER_GUIDE}\n\n"
         f"THE REQUEST (raised by {asker}):\n"

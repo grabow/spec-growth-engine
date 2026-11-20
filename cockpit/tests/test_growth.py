@@ -10,16 +10,17 @@ import pytest
 
 import app
 import cli
-from agent import codex_cli, planner
+from agent import planner
 from engine import accepted, assist, intents
 from tests.test_assist import _client_answering, _Resp
 
 
 @pytest.fixture(autouse=True)
 def _no_real_env(monkeypatch):
-    monkeypatch.setattr(cli, "_load_env", lambda: None)
     monkeypatch.delenv("SGE_ACTOR", raising=False)
 
+
+REPO = __import__("pathlib").Path(__file__).resolve().parents[2]
 
 _DRAFT = ("---\nid: api.store\nparent: api\nkind: component\n"
           "contract:\n  provides: [\"keep(item)\"]\ncode: []\nstatus: specd\n---\n\n# Store\n")
@@ -28,20 +29,19 @@ _DRAFT = ("---\nid: api.store\nparent: api\nkind: component\n"
 # ---- 1. the growth record -------------------------------------------------------
 
 def test_every_cli_growth_step_is_recorded_with_its_author(graph_root, monkeypatch):
-    monkeypatch.setenv("SGE_PLANNER_MODEL", "p-model")          # recorded as the step's `by`
     monkeypatch.setattr(planner, "draft_spec", lambda *_a, **_k: _DRAFT)
     monkeypatch.setattr(planner, "revise_spec",
                         lambda cur, change, **_k: (cur.replace("keep(item)",
                                                                "keep(item)\n  - drop(item)"), ""))
     cli.main(["draft", str(graph_root), "api.store", "--parent", "api",
               "--intent", "keep items for later"])
-    monkeypatch.setenv("SGE_ACTOR", "I")                       # as a codex agent sets it
+    monkeypatch.setenv("SGE_ACTOR", "I")                       # as the plugin's `sge` sets it
     cli.main(["revise", str(graph_root), "api.store", "--change", "items can be dropped"])
     steps = intents.history(graph_root, "api.store")
     assert [(s["action"], s["author"], s["intent"]) for s in steps] == [
         ("drafted", "H", "keep items for later"),
         ("revised", "I", "items can be dropped")]
-    assert steps[0]["gate"] == "SOFT" and steps[0]["by"] == "p-model"
+    assert steps[0]["gate"] == "SOFT" and steps[0]["by"] == "planner subagent"
 
 
 def test_the_intents_command_shows_the_record(graph_root, monkeypatch, capsys):
@@ -54,13 +54,11 @@ def test_the_intents_command_shows_the_record(graph_root, monkeypatch, capsys):
     assert "api.store:" in capsys.readouterr().out
 
 
-def test_an_agent_marks_what_it_writes(monkeypatch):
-    monkeypatch.setenv("SGE_INTENT_BASE_URL", "https://api.example/v1")
-    monkeypatch.setenv("SGE_INTENT_API_KEY", "k")
-    monkeypatch.setenv("SGE_INTENT_MODEL", "m")
-    monkeypatch.setenv("SGE_INTENT_HARNESS", "codex-cli")
-    _argv, env = codex_cli.command("intent")
-    assert env["SGE_ACTOR"] == "I"
+def test_the_plugin_marks_what_the_intent_author_writes():
+    """Whoever reaches the engine through the plugin's command is the intent
+    author: its intents are recorded as I's, not as H's."""
+    wrapper = (REPO / "bin" / "sge").read_text(encoding="utf-8")
+    assert 'SGE_ACTOR="${SGE_ACTOR:-I}"' in wrapper
 
 
 def test_h_prime_sees_how_the_node_was_grown(graph_root):
@@ -80,18 +78,15 @@ def test_h_prime_sees_how_the_node_was_grown(graph_root):
     assert "a logger every component can use" in seen[0]
 
 
-def test_the_cockpit_records_only_what_it_saves(graph_root, monkeypatch):
+def test_a_spec_saved_in_the_cockpit_is_recorded_as_hs_own_edit(graph_root, monkeypatch):
     from tests.test_autonomy import _SaveCockpit
     monkeypatch.setattr(app.messagebox, "askyesno", lambda *a, **k: True)
     spec = graph_root / "util" / "SPEC.md"
     cockpit = _SaveCockpit(graph_root, "util", spec.read_text(encoding="utf-8")
                            .replace("log()", "log()\n  - flush()"))
-    cockpit._last_intent = ("util", "revised", "add flush")
     cockpit.save_spec()
     [step] = intents.history(graph_root, "util")
-    assert (step["intent"], step["author"]) == ("add flush", "H")
-    cockpit.save_spec()                          # nothing new was drafted since
-    assert len(intents.history(graph_root, "util")) == 1
+    assert (step["action"], step["author"]) == ("edited", "H")
 
 
 # ---- 2. revise: the Spine, the consumers, additive first -------------------------

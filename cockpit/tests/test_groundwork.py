@@ -62,16 +62,6 @@ def test_a_floor_with_no_manifest_says_the_test_command_is_missing(tmp_path):
     assert "no build manifest" in text
 
 
-def test_the_endpoint_report_names_every_role_and_no_key(monkeypatch):
-    monkeypatch.setenv("SGE_PLANNER_API_KEY", "sk-SECRET")
-    monkeypatch.setenv("SGE_PLANNER_MODEL", "m")
-    monkeypatch.delenv("SGE_INTENT_MODEL", raising=False)
-    report = dict(groundwork.endpoints())
-    assert set(report) == {"planner", "reviewer", "intent", "coder"}
-    assert "SECRET" not in str(report)
-    assert report["intent"] == "no endpoint yet"      # an agent role needs a model
-
-
 # ---- what a laid floor looks like ----------------------------------------------
 
 def test_a_floor_is_a_root_a_container_a_manifest_and_a_baseline(tmp_path):
@@ -145,26 +135,6 @@ def test_four_questions_each_asking_for_one_invariant():
     assert keys == ["persistence", "concurrency", "network", "anything_else"]
     for q in groundwork.QUESTIONS:
         assert q.ask.endswith("?") and q.hint
-
-
-def test_p_words_an_answer_and_the_answer_survives_without_p():
-    class _P:
-        @staticmethod
-        def one_line(prompt):
-            assert "ONE invariant" in prompt and "two at a time" in prompt
-            return "Two of these never run at the same time."
-
-    question = groundwork.QUESTIONS[1]
-    assert groundwork.propose(question, "no, never two at a time", _P()) \
-        == "Two of these never run at the same time."
-
-    class _Down:
-        @staticmethod
-        def one_line(_prompt):
-            raise RuntimeError("no API key for the planner")
-
-    assert groundwork.propose(question, "  no, never two at a time  ", _Down()) \
-        == "no, never two at a time", "a floor must be layable offline"
 
 
 # ---- the second door -----------------------------------------------------------
@@ -245,7 +215,6 @@ def test_the_cli_writes_the_goal_from_flags(tmp_path, capsys):
     assert "read GOAL.md once more" in capsys.readouterr().out
 
 
-
 # ---- the goal comes from a template, like the manuals ------------------------
 
 def test_the_task_comes_from_the_method_s_template(tmp_path):
@@ -316,40 +285,3 @@ class _Planner:
         return self.answer
 
 
-def test_p_proposes_the_goal_as_lines_the_person_edits():
-    p = _Planner({"must_do": ["a", "b"], "always": ["c"], "out_of_scope": []})
-    out = groundwork.suggest_goal("pong", "- TODO", "", "", p,
-                                  architecture="- deterministic", stack="Python / uv")
-    assert out == {"behaviours": "a\nb", "always": "c", "out_of_scope": ""}
-    purpose, must_do, _always, _oos, kw = p.seen[0]
-    assert (purpose, must_do) == ("pong", "")           # the template's TODO is not a wish
-    assert kw == {"architecture": "- deterministic", "stack": "Python / uv"}
-    assert groundwork.suggest_goal("x", "y", "", "", _Planner(None)) is None
-
-
-def test_the_planner_keeps_the_persons_words_and_says_what_not_how(monkeypatch):
-    import json
-    from agent import planner
-    from tests.test_assist import _client_answering, _Resp
-    requests = []
-    answer = json.dumps({"must_do": ["`uv run pong` opens a window", "arrow keys move"],
-                         "always": ["logic runs without a window"], "out_of_scope": ["sound"]})
-    monkeypatch.setattr(planner, "_client", lambda *_: _client_answering(
-        _Resp(answer, "tool_calls"), requests=requests))
-    out = planner.propose_goal("a game like pong", "A pong game against a bot.",
-                               architecture="- Deterministic", stack="Python / uv")
-    assert out["must_do"][0] == "`uv run pong` opens a window"
-    prompt = requests[0]["messages"][0]["content"]
-    assert "keep every statement the person wrote" in prompt
-    assert "Say WHAT, never HOW" in prompt and "Never contradict an invariant" in prompt
-    assert "A pong game against a bot." in prompt and "- Deterministic" in prompt
-
-
-def test_a_proposal_without_a_behaviour_is_no_proposal(monkeypatch):
-    import json
-    from agent import planner
-    from tests.test_assist import _client_answering, _Resp
-    answer = json.dumps({"must_do": [], "always": ["x"], "out_of_scope": []})
-    monkeypatch.setattr(planner, "_client", lambda *_: _client_answering(
-        _Resp(answer, "tool_calls")))
-    assert planner.propose_goal("p", "m") is None

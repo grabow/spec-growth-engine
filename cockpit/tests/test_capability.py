@@ -160,26 +160,3 @@ def test_claim_detects_concurrent_creation(tmp_path):
     assert conflicts2, "second matching claim must raise a conflict"
     assert conflicts2[0]["with"]["owner"] == "sliceA"
     assert len(capability.list_claims(tmp_path)) == 2
-
-
-# ---- the semantic layer against the real model's failure modes (stub client) ---
-
-def test_a_cut_off_rerank_degrades_to_lexical(tmp_path, monkeypatch):
-    """The reranker reports the cut-off (RuntimeError); the registry, as for any
-    AI failure, keeps the lexical ranking."""
-    from agent import semantic
-    from tests.test_assist import _client_answering, _Resp
-    monkeypatch.setattr(semantic, "_client", lambda: _client_answering(
-        _Resp('{"scores": [{"node": "rep', "length")))
-    reg = capability.build_registry(parser.load_nodes(_pdf_project(tmp_path)))
-    hits = capability.find(reg, "pdf to text", reranker=semantic.make_reranker())
-    assert hits and all("semantic" not in h for h in hits)
-
-
-def test_a_provider_error_in_the_judge_keeps_the_lexical_verdict(tmp_path, monkeypatch):
-    from agent import semantic
-    from tests.test_assist import _refusing
-    monkeypatch.setattr(semantic, "_client", _refusing)
-    root = _pdf_project(tmp_path)
-    dups = capability.duplicates(parser.load_nodes(root), root, judge=semantic.make_judge())
-    assert dups and all("semantic" not in d for d in dups)

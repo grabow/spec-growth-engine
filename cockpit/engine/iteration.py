@@ -1,28 +1,29 @@
-"""The rounds of an orchestrated run (AUTONOMY.md: the run): when the intent author
-stops, does the run go on?
+"""The rounds of a run (AUTONOMY.md: the run): when the intent author stops, does
+the run go on?
 
-One `codex exec` session ends when the model stops calling tools -- after a
-slice, after a failure it gave up on, or because it believes it is done. Before
-this, only the prompt said "work until the task is done": whether it was,
-nobody checked, and a run that stopped after one slice looked like a finished
-one.
+An agent stops when it believes it is done -- after a slice, after a failure it
+gave up on, or because it is. Before this, only the prompt said "work until the
+task is done": whether it was, nobody checked, and a run that stopped after one
+slice looked like a finished one.
 
-A ROUND is one session of I. After it, E checks the FLOOR -- it records the
-tests and runs the gate -- and, on a green floor, H' checks the GOAL: GOAL.md
-against what E computed (`facts`; agent/reviewer.check_goal). Then this rule,
-E's and deterministic, decides: stop, or resume the SAME session
-(`codex exec resume`) with what is missing.
+A ROUND is one stretch of I's work. After it, I asks (`cli.py round`,
+rounds.round_check), and E checks the FLOOR -- it records the tests and runs
+the gate -- and, on a green floor, H' checks the GOAL: GOAL.md against what E
+computed (`facts`; agent/reviewer.check_goal). Then this rule, E's and
+deterministic, decides: stop, or I goes back to work with what is missing.
 
-  the session failed                 stop    error
-  the run itself raised              stop    error      the reason, where, and the
-                                                        traceback, in the record
-  a resumed round did no work        stop    stalled    I only talked: H decides
+(`stop_early` is from the time the engine drove the intent author's session
+itself: a session that failed, a resumed one that ran no command. The harness
+holds the session now, and nothing calls it; it stays as the rule's statement
+of what such a round would mean.)
+
   the floor is red                   resume             with E's failures; H' is not asked
   floor green, H' names gaps         resume             with the gaps
   floor green, no gap, something     stop    asking     H answers; then a new run
     waits for H
   floor green, H' names no gap       stop    done
-  floor green, H' unavailable        stop    unchecked  if I said DONE; else resume
+  floor green, no usable answer      stop    unchecked  if I said DONE; else resume
+    from H'
   a resume past the round limit      stop    limit      the open gaps are H's to read
 
   I ended with BLOCKED: <why>        the floor is measured and, on a green one,
@@ -45,8 +46,7 @@ H' finds no gap and nothing waits for H. In the goal check H' can only keep a
 run going, or let it end on a green floor; it accepts nothing there (what it
 decides in H's place in an unsupervised run, it decides in engine/unsupervised.py,
 for H to review), and every run ends with H's review anyway. A gap I thinks wrong is not argued round after round: I ends with
-BLOCKED and says why, and H decides -- which is also why a resumed round
-without a single command ends the run.
+BLOCKED and says why, and H decides.
 """
 from __future__ import annotations
 
@@ -241,7 +241,11 @@ def resume_prompt(round_no: int, max_rounds: int, floor: dict | None,
 
 # ---- the facts H' judges the goal by -- computed, not judged ----------------------
 
-TEST_SOURCE_BUDGET = 60_000     # characters of test source shown in full; then names
+# The tests are shown as an INDEX -- per file, each test's name and the first line
+# of its docstring -- never as source. The source was shown once, up to 60 000
+# characters: a brief of 105 KB, and a reviewer that ran out of room before it
+# wrote a verdict, twice. What H' judges is whether a statement of GOAL.md has a
+# test; a well-named test says which, and its body adds what H' cannot run.
 _TEST_FILES = ("test_*.py", "*_test.py", "*.test.ts", "*.test.js", "*.spec.ts",
                "*.spec.js", "*_test.go", "*_test.dart")
 _TEST_NAMES = re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)"
@@ -258,18 +262,32 @@ def _test_files(build_roots: list[Path]) -> list[Path]:
     return sorted(found)
 
 
+def _index(path: Path, text: str) -> list[str]:
+    """One line per test: its name, and the first line of its docstring where a
+    Python test has one. Other languages: the names their runners show."""
+    if path.suffix == ".py":
+        import ast
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            tree = None
+        if tree is not None:
+            out = []
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) \
+                        and node.name.startswith("test"):
+                    doc = (ast.get_docstring(node) or "").strip().splitlines()
+                    out.append(f"  {node.name}" + (f" -- {doc[0]}" if doc else ""))
+            return out
+    return [f"  {a or b}" for a, b in _TEST_NAMES.findall(text)]
+
+
 def _tests(root: Path, build_roots: list[Path]) -> str:
-    out, budget = [], TEST_SOURCE_BUDGET
+    out = []
     for path in _test_files(build_roots):
         text = path.read_text(encoding="utf-8", errors="replace")
         rel = path.relative_to(root) if path.is_relative_to(root) else path
-        if len(text) <= budget:
-            budget -= len(text)
-            out.append(f"--- {rel}\n{text.rstrip()}")
-        else:
-            names = [a or b for a, b in _TEST_NAMES.findall(text)]
-            out.append(f"--- {rel} (names only: over the size shown in full)\n"
-                       + "\n".join(f"  {n}" for n in names))
+        out.append(f"--- {rel}\n" + ("\n".join(_index(path, text)) or "  (no test found)"))
     return "\n".join(out) or "(no test file found)"
 
 
@@ -307,5 +325,6 @@ def facts(nodes: dict, root: str | Path, floor: dict, build_roots: list[Path]) -
         "PENDING HARD CHANGES (they wait for a decision):\n" + _pending(nodes, root),
         "DECISION REQUESTS THE GRAPH RAISED (they wait for H; the work assumes an "
         "answer):\n" + ("\n".join(f"- {r}" for r in open_requests(nodes)) or "(none)"),
-        "THE TESTS:\n" + _tests(root, build_roots),
+        "THE TESTS (an index: each test's name, and the first line of its "
+        "docstring):\n" + _tests(root, build_roots),
     ])

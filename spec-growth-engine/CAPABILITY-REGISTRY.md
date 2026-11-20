@@ -224,9 +224,11 @@ second occurrence**. This is fully compatible with agile slice growth.
 ```text
 [done] Registry view        build_registry(nodes) -> one capability per provider
 [done] Search               find(registry, query, signature) -> ranked matches
-[done] Search-before-build   smells_like_capability(node) heuristic; the cockpit
-                             Draft step auto-warns on resembling capabilities and
-                             the Registry > Find Capability command queries first
+[done] Search-before-build   smells_like_capability(node) heuristic; every
+                             `draft` hands P the registry, so a node that
+                             resembles an existing capability is drafted to
+                             depend on it; the cockpit's Registry > Find
+                             Capability queries first
 [done] Duplicate detector    duplicates(nodes, root): contract-text + signature-
                              shape + shared-external-dependency signals; skips
                              ownership-line (realization) and already-depends_on
@@ -234,15 +236,12 @@ second occurrence**. This is fully compatible with agile slice growth.
 [done] Claim registry        add_claim/list_claims (CAPABILITIES.claims.json):
                              concurrent-capability-creation conflict on similar
                              open claims or already-built capabilities
-[done] Similarity            lexical (token Jaccard) by default; optional
-                             SEMANTIC layer via the planner's model (agent/semantic.py),
-                             dependency-injected into find()/duplicates(). The
-                             engine stays deterministic; lexical is the cheap
-                             prefilter, the LLM re-ranks search hits (blended)
-                             and confirms duplicate pairs ("same capability?",
-                             demoting similar-but-not-same). Any AI failure or
-                             missing key falls back to lexical -- never breaks
-                             the gate. Toggle: cockpit.json semantic_match.
+[done] Similarity            lexical (token Jaccard). find() and duplicates()
+                             take an injected re-ranker / judge (a callable),
+                             so a semantic layer can be put on top without the
+                             engine calling a model; none is wired today (the
+                             one that was, over the planner's endpoint, went
+                             with the endpoints).
 [todo] Consolidation task    auto-open a tracked task on high-confidence dupes
                              (today: reported for human judgement, not tracked)
 [todo] AST/token clone       type-1/2/3 code-clone signal (today: import-surface

@@ -42,25 +42,24 @@ invariant above, enforced in §9).
 
 > Canonical definitions: [SPEC-GROWTH-ENGINE.md §3.1](SPEC-GROWTH-ENGINE.md).
 
-Three questions, one table: what a role does, **who plays it** -- a person, a
-model, or code -- and where that is set. A role is a job, not a person and not a
-model: the same job is done by H at a keyboard or by an agent, and which model
-holds a job is a choice you make in one file.
+Three questions, one table: what a role does, **who plays it** -- a person, an
+agent, or code -- and how it is reached. A role is a job, not a person and not a
+model.
 
 ```text
-role                what it does                      played by           in .env
-------------------  --------------------------------  ------------------  --------------
+role                what it does                      played by           reached through
+------------------  --------------------------------  ------------------  ------------------
 H  Human architect  the goal; the boundaries, public  a PERSON, always.   --
                     contracts and root invariants;    No model stands in
                     the zones and the switches;       for H; H'
                     grants waivers; decides what is   deputises by
                     above I                           degree only
-I  Intent author    a goal -> a decomposition and,    H typing in the     SGE_INTENT_*
-                    per node, an intent: what it is   cockpit; in a run   (a run only)
-                    for, what it must do, with        a codex exec agent
-                    examples -- and HOW the graph
-                    grows to meet the goal:
-                    iteratively over slices,
+I  Intent author    a goal -> a decomposition and,    the AGENT of the    the harness itself
+                    per node, an intent: what it is   harness a run is    (its /sge:run)
+                    for, what it must do, with        started in. NEVER
+                    examples -- and HOW the graph     a subagent: it is
+                    grows to meet the goal:           the one that holds
+                    iteratively over slices,          the run together
                     decomposed as far as it is
                     KNOWN, what is guessed left
                     to the slice that needs it
@@ -68,85 +67,66 @@ I  Intent author    a goal -> a decomposition and,    H typing in the     SGE_IN
                     Writes NO spec and NO code -- it
                     asks P and C (cli.py draft |
                     revise | code)
-P  Planner          an intent -> a SPEC.md:           a chat call         SGE_PLANNER_*
-                    contracts, criteria, design; a
-                    decomposition when asked
-H' Reviewer,        judges what E cannot --           a chat call, NEVER  SGE_REVIEWER_*
-   H's deputy       altitude, placement,              a person -- H is    (unset fields:
-                    testability, reuse, intent        the person          P's)
-                    fidelity: reviews P's drafts
-                    (D1/D2), briefs a HARD change
-                    (5c), accepts the ones H
-                    delegated (delegation on),
-                    checks a run's goal; in an
-                    unsupervised run answers
+P  Planner          an intent -> a SPEC.md:           a FRESH agent,      ASK planner <brief>
+                    contracts, criteria, design; a    started for one
+                    decomposition when asked          spec
+H' Reviewer,        judges what E cannot -- whether   a FRESH agent,      ASK reviewer <brief>
+   H's deputy       the goal is met, intent           NEVER a person --
+                    fidelity, what a breaking         H is the person --
+                    change is worth: checks a run's   and never the
+                    goal, briefs a HARD change        agent whose work
+                    (5c), accepts the ones H          it judges
+                    delegated (delegation on); in
+                    an unsupervised run answers
                     decision requests in H's
                     place (§6). Authors no other
                     intent
-C  Coder            implements ONE node inside its    a codex exec agent  SGE_CODER_*
-                    context bundle; maintains its
-                    design, declares its observed
+C  Coder            implements ONE node inside its    a FRESH agent,      ASK coder <brief>
+                    context bundle; maintains its     started for one
+                    design, declares its observed     node
                     deps
-E  Engine           derives, validates, enforces the  CODE. It calls no   -- (and holds
-                    gates, records; decides the       model, ever         no key)
-                    rounds of a run. Authors NO
+E  Engine           derives, validates, enforces the  CODE. It calls no   cli.py
+                    gates, records; decides the       model, ever, and
+                    rounds of a run. Authors NO       holds no key
                     intent
 ```
 
-**One endpoint per role.** Which model, at which provider, plays a role is a
-choice, not a coincidence. Each model-backed role has its own OpenAI-compatible
-endpoint -- URL, key, model -- in `cockpit/.env` (`cockpit/agent/llm.py`,
-`cockpit/.env.example`):
+**A brief per piece of work, not an endpoint per role.** The engine reaches no
+model. A command that needs P, C or H' writes a brief -- everything the role
+needs, and where its answer goes -- and stops with `ASK <role> <brief>`; the
+intent author starts a fresh agent of that role in its own harness, whose whole
+prompt is to read that brief, and runs the same command again when the agent has
+answered (`cockpit/agent/brief.py`; AUTONOMY.md §3, "How a role is reached").
 
 ```text
-SGE_<ROLE>_BASE_URL    the provider's OpenAI-compatible URL
-SGE_<ROLE>_API_KEY     the key
-SGE_<ROLE>_MODEL       the model id at that provider
-SGE_<ROLE>_REASONING_EFFORT
-                       optional: how hard the model thinks (e.g. low | medium |
-                       high), passed as written; unset, the provider's default
-SGE_<ROLE>_HARNESS     I and C only: the agent CLI that runs them -- codex-cli,
-                       the Codex CLI (github.com/openai/codex), required for both
-<ROLE> = PLANNER | REVIEWER | INTENT | CODER
-
-unset:  nothing falls back -- not to another role, not to a provider, not
-        to the user's own ~/.codex/config.toml (I and C run with
-        --ignore-user-config). A role without its three settings is not
-        configured, and says which it lacks. Two roles on the same model
-        repeat the same values.
-wins:   a value already in the environment, so one run can override a role:
-        SGE_CODER_MODEL=... uv run python cli.py run ROOT
+fresh     its own, empty context: it has not seen the run, nor what its author
+          says about the work. That -- not which model it is -- is what makes
+          P's spec P's and H''s verdict H''s.
+one       one brief, one answer. The next piece of work is another agent.
+form      P and H' fill in the fields the brief names; what is not theirs to
+          decide is not in the form, and the engine cleans what they write
+          before it reaches a file. C works in the node's own files.
 ```
 
-A key is passed only to the process that needs it and never appears in a command
-or a log -- for a codex agent only the NAME of the variable holding it is in the
-command line. I and C run as `codex exec` (open source), so all four model-backed
-roles speak the same kind of API.
+Which model plays a role is the harness's setting, not the method's: a harness
+may give all four the same model, or each its own. The audit log records the
+role (`planner subagent`), because that is all the engine can know; the
+harness's own transcript says which model, and what it was told. Where all four
+are one model they share its blind spots -- the separation by context stays, and
+an agent that writes intent, specs and code in ONE context has no separation at
+all, which is what runs 01-04 were.
 
-Who plays what RIGHT NOW is a question for the tool, not for this document:
-
-```sh
-uv run python cockpit/role_agent.py --describe
-```
-
-It prints, per role, the runner, the model, the endpoint and where the key came
-from -- never the key. A run records the same lines in
-`<root>/.sge/runs/NN.roles`, next to the engine's commit.
-
-P and H' may be the same model; then H' reviews what its own model wrote, and
-the cockpit says so. Separating I, P and C is what makes the models separable at
-all: an agent that writes intent, specs and code itself has one model for all
-three -- which is what runs 01-04 were.
+The way to ask the tool what a command needs is to run it: it either answers, or
+says `ASK <role>` and which brief (`cli.py`, exit code 3).
 
 ## 1a. Autonomy switches (who clears the SOFT/HARD gates)
 
 > Canonical switches and prerequisites: [AUTONOMY.md](AUTONOMY.md).
 
 ```text
-the draft gate   D0 Assist  ->  D1 LLM-review  ->  D2 LLM-clear   (a grade)
 the delegation   off | on: may H' accept a pending HARD change?    (a switch)
-the run          off | on | unsupervised: is the intent author an    (an operating mode)
-                 agent -- and, while it runs, does H' answer for H?
+the run          on | unsupervised: while the intent author works,   (an operating mode)
+                 does H' answer for H?
 
 The switches say WHO may clear a gate; the gate level (§3) says how much is at
 stake. They are independent.
@@ -155,23 +135,25 @@ INVARIANT whatever the switches say: the DETERMINISTIC floor (validate/drift/lif
 runs and BLOCKS -- H' judges what E cannot, it never overrides E. Every H' decision
 is logged for async audit (.sge/autonomy.jsonl).
 
-Implemented today: all three -- D0-D2, the delegation, and the run as an operating
-mode (an orchestrated run, where the intent author I is an agent; AUTONOMY.md §3).
-D0-D2 (draft SOFT gate; D2 clears only what the change set,
-engine/changeset.py, classifies as SOFT or below). Headless, the gate measures
-changes against an accepted state: E accepts SOFT on a pass (`cli.py gate`, the
-hook, the cockpit's Validate > Gate -- one engine/gate.py), HARD stays pending
-for H (engine/accepted.py), prepared by H' and decided by H (engine/assist.py,
-AUTONOMY 5c). The delegation is built: where H switches it on for a project, H'
-may accept a breaking change to a consumed component contract once E finds it
-migrated (`cli.py decide`); zones stay with H, and H can overrule every
-acceptance. The run is built as an operating mode, not a value anyone sets: the intent
-author is an agent, and the run goes in rounds -- E checks the floor, H' the
-goal against GOAL.md, and the agent is resumed with what is missing
-(cockpit/orchestrate.py, engine/iteration.py). Unsupervised, H' also answers
-the decision requests between rounds, in H's place, and decides what the
-delegation lets it; every answer is an ADR that waits for H's review
-(engine/unsupervised.py). It needs the delegation on.
+Implemented today: both. The gate measures changes against an accepted state: E
+accepts SOFT on a pass (`cli.py gate`, the hook, the cockpit's Validate > Gate
+-- one engine/gate.py), HARD stays pending for H (engine/accepted.py), prepared
+by H' and decided by H (engine/assist.py, AUTONOMY 5c). The delegation is built:
+where H switches it on for a project, H' may accept a breaking change to a
+consumed component contract once E finds it migrated (`cli.py decide`); zones
+stay with H, and H can overrule every acceptance. The run is built as an
+operating mode, not a value anyone sets: the intent author is the agent of a
+harness, and the run goes in rounds -- it asks how each one ended
+(`cli.py round`), E checks the floor, H' the goal against GOAL.md, and the rule
+says what is missing or how the run ended (cockpit/rounds.py,
+engine/iteration.py). Unsupervised, H' also answers the decision requests
+between rounds, in H's place, and decides what the delegation lets it; every
+answer is an ADR that waits for H's review (engine/unsupervised.py). It needs
+the delegation on.
+
+(A third switch, the draft gate D0-D2, cleared a spec drafted in the cockpit
+before it was saved. Specs are drafted by P at the intent author's request now,
+and measured by the gate like every other change: AUTONOMY.md §2.)
 ```
 
 ## 2. Governing principle
@@ -274,9 +256,11 @@ Intent author (I), when it is an agent (a run, orchestrated):
     never inside the delegable scope). One exception, in an unsupervised run:
     a change to the root or a container that H' ACCEPTED as a decision request
     -- exactly that change, through P, and it still waits for H as HARD
-  - MUST NOT write a SPEC.md, source or test itself: P and C do, each with its
-    own model. The tools a run grants make this the path of least resistance,
-    not an impossibility -- the stream records what the agent did
+  - MUST NOT write a SPEC.md, source or test itself: P and C do, each a fresh
+    agent with its own context. And MUST NOT answer a brief in a role's place,
+    or give a role more than its brief. The tools a run grants make all of this
+    the path of least resistance, not an impossibility -- the harness's
+    transcript records what the agent did
   - MUST NOT accept, reject or switch the delegation
 
 Reviewer (H'), in an UNSUPERVISED run:
@@ -302,8 +286,8 @@ Human (H) is the ONLY actor who may:
     contract that E found migrated, which H' may then accept (AUTONOMY.md §3). The delegation is H's
     act, the zones stay H's, and H can overrule every acceptance by H'.
   - grant waivers (§8)
-  - set the autonomy switches (the draft gate, the delegation, a run -- and
-    whether it runs unsupervised)
+  - set the autonomy switches (the delegation, and whether a run is
+    unsupervised)
   - keep or take back every answer H' gave in an unsupervised run: accept the
     ADR to keep it, reject it to take it back
 ```
@@ -328,7 +312,7 @@ BREAKING  (removed/changed signature, tightened invariant):
 The engine distinguishes additive from breaking automatically by diffing the
 declared `contract.provides` surface; ambiguous cases default to **breaking**
 (fail safe). Built in `engine/changeset.py`, with the consumer impact; it is
-shown before Save and keeps D2 from clearing a HARD change. Headless the commit
+shown with every `draft` and `revise`, and before Save in the cockpit. The
 gate diffs against the accepted state (`engine/accepted.py`) and HOLDS a breaking
 change -- pending, the node and its consumers not `verified` -- without refusing
 the commit. NOT built: the consumer contract-tests, and "BLOCK while any consumer
@@ -392,9 +376,11 @@ Rules:
     itself, and deletes the request (§6). H reviews every such ADR afterwards.
 ```
 
-In the cockpit, H decides them in the **Requests** window (engine/inbox.py) --
-and, once a project tracks an accepted state, its pending HARD changes too
-(Prepare with H', Accept, Reject with a reason):
+H decides them in the harness (the plugin's `/sge:decide`: `cli.py pending`,
+then `answer`, `accept` or `reject`) or in the cockpit's **Requests** window --
+the same engine/inbox.py behind both -- and, once a project tracks an accepted
+state, its pending HARD changes too (H' prepares a brief, H accepts or rejects
+with a reason):
 grant or reject a waiver; accept an ARCHITECTURE.md decision as a dated ADR, or
 edit a node's contract and mark the request resolved; reject either, optionally
 recorded as an ADR so it is not asked again.

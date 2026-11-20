@@ -32,7 +32,7 @@ SPEC-GROWTH-ENGINE.md    — THIS file: index + canonical glossary.
 | Who changes what, gates, waivers | `GOVERNANCE.md` |
 | Growth order, slices, status meaning | `LIFECYCLE.md` |
 | Reuse, duplicate detection, capabilities | `CAPABILITY-REGISTRY.md` |
-| Autonomy switches (draft gate D0..D2, delegation, run), what each delegates | `AUTONOMY.md` |
+| Autonomy switches (delegation, run), what each delegates; how a role is reached | `AUTONOMY.md` |
 | How a coding agent works under the method | `AGENTS.template.md` |
 | SPEC.md structure + per-kind templates | `SPEC-TEMPLATE.md` |
 | Shared vocabulary (this glossary) | **this file** |
@@ -64,18 +64,19 @@ H  Human Architect   the goal, the zones, the switches; approves consequential c
 I  Intent author     goal -> decomposition + an intent per node, and HOW the graph
                      grows to meet the goal: iteratively over slices, decomposed as
                      far as it is KNOWN, what is guessed left to the slice that
-                     needs it (LIFECYCLE.md §6). H in the
-                     cockpit; an agent in a run, which then asks P and C instead of
-                     writing itself
+                     needs it (LIFECYCLE.md §6). The agent
+                     of a harness -- on H's word step by step, or by itself in a
+                     run -- which asks P and C instead of writing itself
 P  Planner Agent     intent -> SPEC.md: drafts contracts/criteria/design
 C  Coding Agent      implements one node; maintains its design + declared deps
-H' Reviewer          judges what E cannot: reviews drafts, prepares HARD changes,
-                     accepts the ones H delegated, checks a run's goal; in an
-                     unsupervised run answers decision requests in H's place.
-                     A model call, never a person -- that is H
+H' Reviewer          judges what E cannot: checks a run's goal, prepares HARD
+                     changes, accepts the ones H delegated; in an unsupervised
+                     run answers decision requests in H's place.
+                     An agent, never a person -- that is H
 E  Engine            derives, validates, enforces gates; authors NO intent
 ```
-Each model-backed role (I, P, H', C) has its own model setting (GOVERNANCE §1).
+P, C and H' are fresh agents of the harness I runs in, each started for one piece
+of work with a brief the engine wrote and nothing else (GOVERNANCE §1).
 
 ### 3.2 Node kinds — CANONICAL  *(templates in SPEC-TEMPLATE.md)*
 ```text
@@ -280,18 +281,14 @@ NONE  fully autonomous
 
 ### 3.9a Autonomy switches — CANONICAL  *(elaborated in AUTONOMY.md)*
 ```text
-the draft gate (a grade; the cockpit slider) -- who clears a drafted SPEC.md
-  D0 Assist       H clears every gate (baseline)
-  D1 LLM-review   H' reviews P's drafts, surfaces findings; H decides (advisory)
-  D2 LLM-clear    H' may clear SOFT gates; HARD + protected zones stay with H
 the delegation (on | off, per project) -- who accepts a pending HARD change
   on              H' may accept the HARD changes H delegated: a breaking change
                   to a consumed component contract, once E finds it migrated;
                   zones stay with H, who can overrule
-the run (off | on | unsupervised; an operating mode, not a level) -- who authors
-node intent
-  on              I is an agent: it derives node intents from H's goal and
-                  has P and C do the rest; H sets goal, zones, switches.
+the run (on | unsupervised; an operating mode, not a level) -- how a project
+is operated
+  on              I derives node intents from H's goal by itself and has P and
+                  C do the rest; H sets goal, zones, the delegation.
                   What is above a node waits for H
   unsupervised    as on, and H' answers what is above a node between rounds,
                   in H's place -- each answer an ADR that waits for H's review;
@@ -317,7 +314,6 @@ measure against (an agent writing files). -> engine/accepted.py, .sge/accepted.j
                   cockpit's Validate > Gate, and inside a goal check and every
                   round of a run; the cockpit's report shows each change it
                   cleared, with its diff
-                H' at D2: the SOFT drafts it cleared
                 H' (delegation on): a pending HARD change inside the scope H delegated,
                   migrated -- waits for H to confirm or overrule
                 H: anything, HARD included (cli.py accept, cockpit Save)
@@ -442,9 +438,9 @@ recognised. It is the INTENT AUTHOR, written down -- needed exactly when a
 machine plays that role and cannot ask H at the moment an intent is written.
 ```
 
-A person working the cockpit needs none: the goal is in their head and leaves
-it one node at a time, as the intent they type. An orchestrated run (AUTONOMY.md,
-the run) needs one, because `codex exec` runs unattended and has nobody to ask.
+A person saying, node by node, what they want needs none: the goal is in their
+head and leaves it one intent at a time. A run (AUTONOMY.md, the run) needs one,
+because it is unattended and has nobody to ask.
 So does the GOAL CHECK -- H' judging the project against it, without a run --
 for whoever wants to know whether the goal is met.
 
@@ -453,10 +449,10 @@ lives      NEXT TO the spec root, never inside it. No node, no frontmatter.
            The gate does not know it: no drift check, no evidence, no accepted
            state -- it is the run's yardstick, not part of the graph.
 read by    I, to grow the graph; H', to check the goal after a round
-           (agent/reviewer.check_goal) -- or when H asks, with no run and no
-           agent: the goal check (orchestrate.check; the cockpit's Build >
-           Check Goal, `cli.py check ROOT`), E's floor first, H' on a green
-           one; H, to change what is wanted
+           (agent/reviewer.check_goal) -- or when H asks, with no run: the
+           goal check (rounds.check; `cli.py check ROOT`, the plugin's
+           /sge:check), E's floor first, H' on a green one; H, to change what
+           is wanted
 kinds of   three, and a task states them however it likes -- often under
 statement  headings like "What it must do", "What must hold", "Done means",
            sometimes as plain prose with no headings at all:
@@ -506,11 +502,11 @@ questions about where a rule, a file or a feature belongs.
 LAYER 1   spec-code divergence -- the engine
           artefacts   SPEC.md, ARCHITECTURE.md, .sge/
           actors      E and H; P, H' and C as helpers
-          switches    D0-D2 (who clears a DRAFT), the delegation on | off (who
-                      accepts a pending HARD change)
+          switch      the delegation on | off (who accepts a pending HARD
+                      change)
           nature      DETERMINISTIC and enforceable, or it does not belong here
-          needs       no GOAL.md, no agent, no run: a person and the cockpit
-                      are a complete use of it
+          needs       no GOAL.md and no run: a person, a spec and the gate are
+                      a complete use of it
 
 LAYER 2   agent-driven development -- a run
           artefacts   GOAL.md (3.12), the rendered manuals, the run records
@@ -538,7 +534,7 @@ first.
 3. GOVERNANCE.md                       who changes what, gates, waivers layer 1
 4. CAPABILITY-REGISTRY.md              how reuse is kept under control  layer 1
 5. SPEC-TEMPLATE.md                    how to write a SPEC.md (per kind) layer 1
-6. AUTONOMY.md                         how much is delegated -- D0-D2, the
+6. AUTONOMY.md                         how much is delegated -- the
                                        delegation, and the run as an
                                        operating mode                    both
 6a. AGENTS.template.md                 hand this to a coding agent      layer 2

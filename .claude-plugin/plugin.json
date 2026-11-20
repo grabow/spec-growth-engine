@@ -1,0 +1,7 @@
+{
+  "name": "sge",
+  "version": "0.1.0",
+  "description": "Spec Growth Engine as skills: work a GOAL.md off in rounds, checked by the engine's gate and an independent reviewer, with the decisions that are yours put in front of you.",
+  "repository": "https://github.com/grabow/spec-growth-engine",
+  "keywords": ["spec-driven-development", "spec-growth-engine"]
+}

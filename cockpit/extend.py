@@ -1,11 +1,9 @@
-"""After a run: what the chain does next, and what the goal could become.
+"""When a goal is met: what it could become next (`cli.py extend`).
 
-groundwork.py walks a person into a project BEFORE the first run. This walks
-what happens AFTER one, for a cockpit whose whole interface is a goal in prose:
+groundwork.py walks a person into a project BEFORE the first run. This is what
+comes AFTER one:
 
-  after_run(outcome, pending)   -> Next   ask | extend | stop, and why. Pure, so
-                                  the chain's rule is testable without a GUI.
-  facts(root)                   -> what the graph provides now, for P to read
+  facts(root)                   -> what the graph does now, for P to read
   suggest(root, planner)        -> P's proposals for what could come next
   plan(root, chosen)            -> the GOAL.md this WOULD write. Pure.
   apply(root, chosen)           -> writes it, and says what it did.
@@ -24,48 +22,6 @@ from pathlib import Path
 MUST_DO = "## What it must do"
 ALWAYS = "## What must always be true"
 
-# Outcomes of engine/iteration.py. Only these three end a chain of runs; the
-# rest are a question or a finished goal, and the chain goes on.
-_STOP = {
-    "error": "The run failed. The window says where.",
-    "blocked": "The intent author stopped and said why -- that is yours to read.",
-    "stalled": "A resumed round did no work: the run only talked. Yours to decide.",
-    "limit": "The round limit was reached with gaps still open.",
-    "unchecked": "The floor is green but H' could not check the goal.",
-}
-
-
-@dataclass
-class Next:
-    """What the chain does after a run, and the sentence that says why."""
-    action: str            # "ask" | "extend" | "stop"
-    why: str
-    pending: int = 0
-
-
-def after_run(outcome: str, pending: int = 0, review: int = 0) -> Next:
-    """The chain's rule, in one place.
-
-    A question comes first, whatever the outcome: a graph that rests on an
-    unanswered question is not finished however green it is (engine/iteration.py
-    ends such a run `asking`), and H' answers waiting for review are questions
-    about work already done. Only then does a met goal offer to grow.
-    """
-    if pending:
-        return Next("ask", f"{pending} request(s) await your decision.", pending)
-    if review:
-        return Next("ask", f"H' decided {review} thing(s) in your place, for your review.",
-                    review)
-    if outcome in _STOP:
-        return Next("stop", _STOP[outcome])
-    if outcome == "asking":
-        # `asking` with nothing pending: the question was answered while the run
-        # ended. Nothing to ask, nothing is missing -- the goal is where to look.
-        return Next("extend", "Nothing is missing and nothing waits for you.")
-    return Next("extend", "The goal is met.")
-
-
-# ----------------------------------------------------------------- reading ---
 _CONTRACT_PARTS = (("provides", ""), ("invariants", " (always)"),
                    ("acceptance_criteria", " (accepted when)"))
 
@@ -91,8 +47,8 @@ def facts(root: str | Path) -> dict:
         contract = nodes[nid].get("contract")
         if not isinstance(contract, dict):
             continue
-        for field, label in _CONTRACT_PARTS:
-            for line in contract.get(field) or []:
+        for part, label in _CONTRACT_PARTS:
+            for line in contract.get(part) or []:
                 provides.append(f"{nid}{label}: {line}")
     return {"task": task, "provides": provides}
 
