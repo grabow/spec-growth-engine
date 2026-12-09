@@ -18,6 +18,10 @@ mkdir ~/pong && cd ~/pong
 claude
 ```
 
+(Code that is already there is not laid from a wish: start `claude` in its
+directory and say `/sge:adopt` -- [MANUAL.md](MANUAL.md), Step 10. Then
+`/sge:extend` says what it should do next, and step 3 below builds it.)
+
 **2. Say what you want built.**
 
 ```text

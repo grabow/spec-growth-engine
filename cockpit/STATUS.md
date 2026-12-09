@@ -65,13 +65,16 @@ engine/            deterministic, authors no intent
   validate.py      spec-side structure: orphan, undeclared dep, dep inside the ownership
                    line, missing contract, cycles; plus status/evidence (lifecycle)
                    and waiver issues (waivers)
-  evidence.py      code evidence graph: TS/JS, Java/Kotlin, Dart, Python imports ->
+  evidence.py      code evidence graph: TS/JS, Java/Kotlin, Dart, Python, Go imports ->
                    owners; owns EXCLUDED_DIRS, the one build-output exclusion list
   drift.py         the drift gate: code edges vs declared depends_on; language-aware
                    orphans; reports its scan scope and declared exclusions
   nodes.py         CRUD: new_node / delete_node (recursive) / bootstrap_root
   capability.py    capability registry: find, duplicates, claims (horizontal reuse axis)
   attribution.py   which test files exercise which node (per-node, not per build root)
+  adoption.py      an existing codebase under the graph: a node per source directory,
+                   import cycles merged, and a baseline (tests, used names) that
+                   changes only with a contract revision -- `cli.py adopt`
   lifecycle.py     status lifecycle: make `verified` EARNED; evidence store; autonomy log
   autonomy.py      the delegation as code: its scope, its rule, and the switch
                    itself, on | off (the reviewer is injected -- the engine calls
@@ -319,11 +322,24 @@ Both are deterministic and block regardless of the autonomy switches.
   author asks (`round`). One that stops without asking ends nothing, and its
   work is simply not judged. A hook of the harness that asks on its behalf when
   it stops would close this; none is built.
-- There is deliberately no "not yet under spec" class: adopting a whole existing
-  codebase is OUT OF SCOPE, because the contract would be written by reading the
-  code and the gate would then compare the code to a restatement of itself.
-  Growing a new part inside an existing repository needs none of that -- point
-  the spec root at the subtree (CONCEPT §7b).
+- There is deliberately no "not yet under spec" class, and adoption adds none:
+  `cli.py adopt` puts EVERY source file under a node (engine/adoption.py). It
+  writes no contract by reading the code -- the gate would then compare the code
+  to a restatement of itself. The contract of an adopted node is its BASELINE:
+  the test functions as they are and the names other nodes use. What the
+  baseline holds changes only together with a contract revision of the node
+  concerned; that is the one rule adoption adds to the gate. It is mechanical
+  and asks no model. Its limits: the used-name baseline is Python only (other
+  languages hold tests, as whole files); a revision is any change to the node's
+  `contract` -- whether it says the right thing is H's or H''s to judge; and
+  directories that import each other become ONE node, so a tangled codebase
+  adopts coarsely. Growing a new part inside an existing repository still needs
+  none of this -- point the spec root at the subtree (CONCEPT §7b).
+  The manuals of an adopted project name no container and no layout: code and
+  tests stay where the project keeps them, and the test command is the one of
+  the manifest at the root. A project's own `AGENTS.md` is kept; the manual
+  lies beside it as `SGE-AGENTS.md` (groundwork.manual_file). A run in an
+  adopted project has not been measured yet.
   `excluded` covers the permanent case (generated sources, project scripts,
   fixtures in the project's own language). It does NOT cover tests: a component
   owns its tests, and attribution credits it for them. (Glossary §3.2c)

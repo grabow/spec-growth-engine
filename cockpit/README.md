@@ -431,9 +431,24 @@ it, because which slice comes next is a judgement.
 (`uv run python app.py /repo/apps/newthing`; a run is started in that
 directory). The spec root is the scan root, so code elsewhere in the repository
 is invisible to validate, drift and the gate -- no configuration, no exclusion
-list. Pointing the root at a whole existing codebase instead is the *adoption*
-case: every unowned file is an orphan and the gate blocks. See CONCEPT §7b for
-why that is a deliberate distinction and not an oversight.
+list.
+
+**A whole existing codebase** is adopted, not grown: `uv run python cli.py adopt
+/repo [--exclude 'scripts/**'] [--dry-run]`. It writes one node per directory
+that holds source files (directories that import each other become one node),
+`depends_on` from the imports, and a baseline -- today's test functions and the
+names nodes use of each other -- to `.sge/adoption.json`. No model is asked and
+no contract is invented. From then on the gate blocks a change to a baseline
+test, or a break of a used name, unless the contract of the node concerned is
+revised in the same change. See CONCEPT §7b for what that does and does not
+claim.
+
+`adopt` also leaves the project ready for a run: it renders the manuals and
+writes an empty `GOAL.md` (an existing one is kept). A project that has an
+`AGENTS.md` of its own keeps it; the method's manual then lies beside it as
+`SGE-AGENTS.md`, and the project's file gets a marked block that points there.
+`extend ROOT --must "..."` then says what the project should do next, and a
+run builds it.
 
 The **tool** lives in this directory; your **spec graph** (the SPEC.md nodes)
 can live anywhere. A directory with no root `SPEC.md` has zero nodes: lay a
@@ -480,7 +495,7 @@ CLI offer you directly:
   empty skeleton and adds it to the parent's `design.children`. The id is
   `<segment>` under the system root, otherwise `<parent_id>.<segment>`.
   For a **container** you also pick a **Code layout** convention (`layouts.py`:
-  Java/Maven, Python/uv, Node, Rust, or freeform); it seeds that container's
+  Java/Maven, Python/uv, Node, Rust, Go, or freeform); it seeds that container's
   `contract.invariants` with its language + code-layout (the C4 tech boundary).
   A system can be polyglot -- each container picks its own; the Spine carries the
   convention down to that container's components. The same archetype also seeds
@@ -588,7 +603,9 @@ cockpit or an editor. They are the same steps.
    Import edges are detected per language: TS/JS (relative + require/dynamic),
    Java (`import a.b.C;` + wildcard), Kotlin (by package + top-level decl),
    Dart (relative/`part` + `package:<name>/...`), Python (`import a.b`,
-   `from a.b import c`, relative `from .m import x`). Edges to external/library
+   `from a.b import c`, relative `from .m import x`), Go (`import "mod/x"` and
+   import blocks, resolved through the nearest `go.mod`; a package is a directory,
+   so the edge goes to its owned non-test files). Edges to external/library
    code are ignored. Parent->child (ancestor->descendant) edges are realization,
    not dependencies.
    An undeclared cross-node import is a HARD error and blocks the gate. Orphan

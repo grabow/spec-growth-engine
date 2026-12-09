@@ -135,6 +135,24 @@ usage, and the gate rejects it. If your code imports another component's code,
 recorded test evidence, so do not set it by hand: leave nodes at `implemented`
 unless told otherwise.
 
+### In an adopted project
+
+A node that carries `adopted:` was written from code that already existed. Its
+contract is a BASELINE (`.sge/adoption.json`): its test functions as they were,
+and the names other nodes use of it. One rule follows, and the gate enforces it:
+
+**What the baseline holds does not change silently.** If your change edits or
+removes an existing test (a test helper or fixture counts), or breaks a name
+another node uses, revise the `contract` of the node concerned IN THE SAME
+CHANGE: say what behaviour changes and why. The gate names the node. Do not
+loosen a test to make new code pass and leave the contract as it was. Adding
+tests, names and optional parameters needs nothing.
+
+The project was there before the method. What it asks of a change still
+holds -- its own instructions to agents, its documentation, its own
+specification documents, its changelog rules. A SPEC.md contract does not
+replace them: keep them in line with the change as the project says.
+
 ## Forbidden
 
 These make the gate green without making the work right. Using any of them

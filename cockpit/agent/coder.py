@@ -6,8 +6,8 @@ own code, ARCHITECTURE.md), where to work, and the rules of the job. It works in
 the project itself and reports what it did (agent/brief.ask_text).
 
 Build-root detection (Model B): C works in the nearest ancestor directory that
-holds a build manifest (pom.xml / pyproject.toml / Cargo.toml / package.json /
-pubspec.yaml / Gradle), so `mvn` / `uv` / `cargo` / `npm` / `flutter` work even
+holds a build manifest (pom.xml / pyproject.toml / Cargo.toml / go.mod / package.json /
+pubspec.yaml / Gradle), so `mvn` / `uv` / `cargo` / `go` / `npm` / `flutter` work even
 when the target node is a sub-package. For loose scripts (no manifest) it is the
 node's own directory.
 """
@@ -22,6 +22,7 @@ BUILD_MANIFESTS = {
     "settings.gradle", "settings.gradle.kts",
     "pyproject.toml", "setup.py",                              # Python (uv/pip)
     "Cargo.toml",                                              # Rust
+    "go.mod",                                                  # Go
     "pubspec.yaml",                                            # Dart / Flutter
     "package.json",                                           # JS / Node / React
 }
@@ -30,7 +31,7 @@ _TASK = (
     "\n\n# TASK\n"
     "You are C, the coder. Implement the target node ONLY within the context above "
     "(its `code` globs). Build the active path for real (no fakes on it). Work in the "
-    "build root named above and use the project's tool (mvn / uv / cargo / gradle / "
+    "build root named above and use the project's tool (mvn / uv / cargo / go / gradle / "
     "npm / flutter) to build and test: the node's tests must be green when you stop. "
     "Update the node's SPEC.md in the SAME step (contract / depends_on / status). Do "
     "not touch files outside the target node's scope. If the spec cannot be met as "

@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from pathlib import Path
 
-from . import evidence, graph, parser
+from . import adoption, evidence, graph, parser
 
 # Build output / vendored trees: one definition, in evidence, next to the glob
 # resolution it governs. Importing it here keeps the orphan scan and ownership
@@ -147,6 +147,10 @@ def run(nodes: dict[str, dict], project_root: str) -> str:
             "manifest was recognised, so the orphan check did not run (nodes DO declare "
             "code). Name an extension in a glob, or add/recognise a build manifest.")
 
+    # adoption: what the baseline holds does not change without a contract
+    # revision of the node concerned (engine/adoption.py). Not adopted -> nothing.
+    errors += adoption.check(nodes, project_root)
+
     hard = len(errors) + len(orphans)
     lines = [
         "# Code drift report (evidence graph vs declared specs)",
@@ -154,6 +158,7 @@ def run(nodes: dict[str, dict], project_root: str) -> str:
         f"owned source files: {len(owners)}   code edges: {len(ev['edges'])}",
         f"scan scope: {_scope_note(declared_exts, manifest_exts)}",
         f"excluded: {_excluded_note(nodes, excluded)}",
+        f"adoption: {adoption.summary(nodes, project_root)}",
         "",
         f"HARD errors: {hard}",
     ]
@@ -210,6 +215,7 @@ _MANIFEST_EXTS = {
     "pyproject.toml": {".py"},
     "setup.py": {".py"},
     "Cargo.toml": {".rs"},
+    "go.mod": {".go"},
     "pubspec.yaml": {".dart"},
     "package.json": {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"},
 }

@@ -24,6 +24,9 @@ The project is the current directory. If it already has a `SPEC.md`, it has a
 floor: do not lay a second one. Say so, and point to `/sge:extend` (the goal is
 met, what next?) or `/sge:run`.
 
+If it has no `SPEC.md` but does have code, this is not the way in: a floor is
+laid for a project that starts here. Say so, and point to `/sge:adopt`.
+
 ## 2. Ask what the wish leaves open
 
 Start from `$ARGUMENTS`, or ask what they want built. Then ask only what you

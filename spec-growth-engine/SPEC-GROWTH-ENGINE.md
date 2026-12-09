@@ -188,16 +188,25 @@ any import analysis (CONCEPT §7a). Excluding tests throws away both.
 ```
 
 ```text
-OUT OF SCOPE -- not-yet-specified (adopting a whole existing codebase)
-  There is deliberately no "this file is not under spec YET" class. Adoption
-  would write the contract BY READING the code, so the drift gate would compare
-  the code against a restatement of itself and pass by construction -- it would
-  protect the wrong thing. Not built because it is not wanted, not a backlog
-  item (CONCEPT §7b).
+OUT OF SCOPE -- not-yet-specified
+  There is deliberately no "this file is not under spec YET" class. A contract
+  written BY READING the code would have the drift gate compare the code against
+  a restatement of itself and pass by construction -- it would protect the
+  wrong thing. Not built because it is not wanted (CONCEPT §7b).
 
-  The supported way to run inside a repository you do not own is the SUB-ROOT:
-  the spec root is the scan root, so pointing it at the subtree you are growing
-  hides the rest.
+  Two ways to run inside a repository that predates the graph, and neither adds
+  a file class:
+
+  SUB-ROOT   the spec root is the scan root, so pointing it at the subtree you
+             are growing hides the rest.
+  ADOPTION   `cli.py adopt` (engine/adoption.py) puts EVERY source file under a
+             node: one per directory, directories that import each other merged.
+             The node carries `adopted:` and no invented contract. Its contract
+             is a BASELINE (.sge/adoption.json): its test functions as they
+             are, and the names other nodes use of it. The gate adds one rule:
+             a baseline test changed or removed, or a used name broken, without
+             a revision of the `contract` of the node concerned is a HARD error.
+             Additions are free; on a passing gate the tree becomes the baseline.
 
   Consequence worth knowing: "you forgot to declare this import" and "this
   module is not migrated yet" report as the same HARD orphan. In scope there is

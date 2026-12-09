@@ -7,6 +7,7 @@ import testrun
     ("pom.xml", ["mvn", "-q", "test"]),
     ("build.gradle.kts", ["gradle", "test"]),
     ("Cargo.toml", ["cargo", "test"]),
+    ("go.mod", ["go", "test", "./..."]),
     ("package.json", ["npm", "test"]),
 ])
 def test_command_selection(tmp_path, manifest, expected):

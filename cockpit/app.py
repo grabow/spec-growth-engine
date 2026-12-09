@@ -681,17 +681,11 @@ class Cockpit(tk.Tk):
         """AGENTS.md and ORCHESTRATOR.md, re-rendered for this project from the
         method's templates -- after the templates changed, or the container did."""
         try:
-            texts = groundwork.manuals(self.root_dir)
+            written = groundwork.write_manuals(self.root_dir)
         except (FileNotFoundError, ValueError) as exc:
             self._set(self.guidance, f"The manuals could not be rendered: {exc}")
             return
-        said = []
-        for name, text in texts.items():
-            path = Path(self.root_dir) / name
-            before = path.read_text(encoding="utf-8") if path.is_file() else None
-            path.write_text(text, encoding="utf-8")
-            said.append(f"{name}: " + ("unchanged" if before == text else
-                                       "written" if before is None else "refreshed"))
+        said = [f"{name}: {state}" for name, state in written]
         self._set(self.guidance, "Manuals, from the method's templates:\n  "
                   + "\n  ".join(said))
 

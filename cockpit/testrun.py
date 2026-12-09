@@ -30,6 +30,8 @@ def test_command(build_root: str | Path) -> list[str] | None:
         return ["uv", "run", "pytest"]
     if (p / "Cargo.toml").is_file():
         return ["cargo", "test"]
+    if (p / "go.mod").is_file():
+        return ["go", "test", "./..."]
     if (p / "pubspec.yaml").is_file():
         text = (p / "pubspec.yaml").read_text(encoding="utf-8", errors="ignore")
         return ["flutter", "test"] if "flutter" in text else ["dart", "test"]

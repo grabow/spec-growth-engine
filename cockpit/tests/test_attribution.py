@@ -30,13 +30,15 @@ def _py_project(tmp_path):
 def test_recognises_test_files_by_directory_and_by_name():
     for p in ("tests/test_x.py", "src/test/java/com/FooTest.java", "a/foo_test.dart",
               "web/src/foo.spec.ts", "web/__tests__/x.ts", "pkg/x.test.tsx",
-              "src/test/kotlin/BarTests.kt", "it/OrderIT.java"):
+              "src/test/kotlin/BarTests.kt", "it/OrderIT.java",
+              "app/internal/report/report_test.go"):
         assert attribution.is_test_file(p), p
 
 
 def test_does_not_mistake_production_code_for_tests():
     for p in ("src/store/store.py", "src/latest/index.ts", "src/contest/Entry.java",
-              "src/protest.py", "README.md", "pom.xml", "src/attestation/Attest.kt"):
+              "src/protest.py", "README.md", "pom.xml", "src/attestation/Attest.kt",
+              "app/internal/latest/latest.go", "app/go.mod"):
         assert not attribution.is_test_file(p), p
 
 

@@ -84,6 +84,23 @@ def test_orphan_detected_via_build_manifest_with_star_glob(tmp_path):
     assert out.strip().endswith("gate: BLOCK")
 
 
+def test_go_mod_puts_go_files_in_scope(tmp_path):
+    # Same hole for Go: a package dir owned via '**', a stray .go file beside it.
+    (tmp_path / "ARCHITECTURE.md").write_text("# Arch\n- Go\n", encoding="utf-8")
+    (tmp_path / "go.mod").write_text("module app\n\ngo 1.22\n", encoding="utf-8")
+    write_spec(tmp_path, id="app", parent=None, kind="system",
+               design={"children": ["feat"]}, code=[])
+    write_spec(tmp_path / "feat", id="feat", parent="app", kind="component",
+               contract={"provides": ["Go()"]}, code=["internal/feat/**"])
+    (tmp_path / "internal" / "feat").mkdir(parents=True)
+    (tmp_path / "internal" / "feat" / "feat.go").write_text("package feat\n", encoding="utf-8")
+    (tmp_path / "internal" / "feat" / "feat_test.go").write_text("package feat\n", encoding="utf-8")
+    (tmp_path / "internal" / "stray.go").write_text("package internal\n", encoding="utf-8")  # ORPHAN
+    out = drift.run(parser.load_nodes(tmp_path), str(tmp_path))
+    assert "orphan code" in out and "stray.go" in out
+    assert "feat.go" not in out and "feat_test.go" not in out   # owned via the ** glob
+    assert out.strip().endswith("gate: BLOCK")
+
 def test_no_manifest_no_glob_extension_scans_nothing(tmp_path):
     # Without a manifest AND without an extension-bearing glob, nothing is in
     # scope -> no orphans. The report must SAY so: a silent pass here is
@@ -232,3 +249,44 @@ def test_the_same_gap_at_implemented_is_still_a_discrepancy(tmp_path):
     out = drift.run(_two_nodes(tmp_path, "implemented"), str(tmp_path))
     assert "declared dependency without code evidence: app.a -> app.b" in out
     assert "not yet realized" not in out
+
+
+def _go_graph(tmp_path, declared):
+    """app (container, owns go.mod + main.go) with two components; report imports
+    store. Declared or not decides the gate."""
+    (tmp_path / "ARCHITECTURE.md").write_text("# Architecture\n- Go\n", encoding="utf-8")
+    write_spec(tmp_path, id="sys", parent=None, kind="system",
+               design={"children": ["app"]}, code=[])
+    write_spec(tmp_path / "app", id="app", parent="sys", kind="container",
+               contract={"provides": ["main"]}, design={"children": ["report", "store"]},
+               code=["app/go.mod", "app/main.go"])
+    write_spec(tmp_path / "app" / "internal" / "report", id="report", parent="app",
+               kind="component", contract={"provides": ["Latest()"]},
+               depends_on=["store"] if declared else [],
+               code=["app/internal/report/*.go"])
+    write_spec(tmp_path / "app" / "internal" / "store", id="store", parent="app",
+               kind="component", contract={"provides": ["Get()"]},
+               code=["app/internal/store/*.go"])
+    (tmp_path / "app" / "go.mod").write_text("module example.com/app\n\ngo 1.22\n",
+                                              encoding="utf-8")
+    (tmp_path / "app" / "main.go").write_text(
+        'package main\n\nimport "example.com/app/internal/report"\n\n'
+        "func main() { report.Latest() }\n", encoding="utf-8")
+    (tmp_path / "app" / "internal" / "report" / "report.go").write_text(
+        'package report\n\nimport (\n\t"fmt"\n\t"example.com/app/internal/store"\n)\n\n'
+        "func Latest() string { return fmt.Sprint(store.Get()) }\n", encoding="utf-8")
+    (tmp_path / "app" / "internal" / "store" / "store.go").write_text(
+        'package store\n\nfunc Get() string { return "x" }\n', encoding="utf-8")
+    return parser.load_nodes(tmp_path)
+
+
+def test_undeclared_go_import_blocks(tmp_path):
+    out = drift.run(_go_graph(tmp_path, declared=False), str(tmp_path))
+    assert "undeclared dependency: report -> store" in out
+    assert out.strip().endswith("gate: BLOCK")
+
+
+def test_declared_go_import_passes(tmp_path):
+    out = drift.run(_go_graph(tmp_path, declared=True), str(tmp_path))
+    assert "undeclared dependency" not in out   # main -> report is realization
+    assert out.strip().endswith("gate: pass")

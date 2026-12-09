@@ -85,6 +85,26 @@ CATALOG: dict[str, tuple[str, list[str]]] = {
         "`cargo run --manifest-path {container}/Cargo.toml`.",
         "The container owns only its build manifest (`{container}/Cargo.toml`); a component never has an empty code glob.",
     ]),
+    "go-module": ("Go / modules (single module)", [
+        "Implementation language is Go, built with the go tool and Go modules (this container's stack).",
+        "`{container}` is ONE Go module (`{container}/go.mod`); no nested modules, no go.work.",
+        "Code layout (code tree separate from spec tree) -- a Go package is a directory, so "
+        "component `{container}.<name>` owns the package `{container}/internal/<name>/**`; "
+        "globs are project-root-relative. Packages import each other by the module path "
+        "declared in `{container}/go.mod` plus `/internal/<name>`.",
+        "A component owns its own tests, CO-LOCATED as Go requires (`foo_test.go` next to "
+        "`foo.go`, in the same directory), so the glob above already covers them; there is "
+        "no separate tests tree.",
+        "The `main` package (`{container}/main.go`, or `{container}/cmd/<command>/**` for "
+        "several commands) is covered by no component glob: the component that owns the "
+        "entry point names it explicitly in its own `code`.",
+        "Everything of this container lives under `{container}/` -- nothing at the project "
+        "root or elsewhere. It is built, tested and started from the project root with the "
+        "go tool's `-C` flag: `go -C {container} build ./...`, `go -C {container} test ./...`, "
+        "`go -C {container} run .`.",
+        "The container owns only its build manifest (`{container}/go.mod`, and "
+        "`{container}/go.sum` once a dependency exists); a component never has an empty code glob.",
+    ]),
     FREEFORM: ("Freeform (fill in the invariants yourself)", []),
     # NOTE for FREEFORM: nothing is seeded, so remember the rule the other entries
     # encode -- a component owns its own tests, or they become orphans.
@@ -132,6 +152,11 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+"""),
+    "go-module": ("go.mod", """\
+module {package}
+
+go 1.22
 """),
     "node-react": ("package.json", """\
 {{

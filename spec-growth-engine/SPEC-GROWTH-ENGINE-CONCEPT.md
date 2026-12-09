@@ -396,36 +396,67 @@ separate them.
 ### Adoption — bringing existing code under the graph
 
 Pointing the root at a whole existing codebase reports every file as an orphan
-and blocks. That is a real gap, but before closing it, note what adoption does
-to the gate:
+and blocks. Closing that gap the obvious way would break the gate:
 
 ```text
 The drift gate compares INTENT against EVIDENCE. Its value is proportional to
 the INDEPENDENCE of the two.
 
 Greenfield  intent exists first, code follows       -> the comparison means something
-Adoption    the contract is written BY READING the code
+A contract written BY READING the code
                                                     -> the gate compares the code to a
                                                        restatement of itself; it passes
                                                        by construction
 ```
 
 A contract reconstructed from code also restates that code's mistakes, and the
-gate then faithfully protects the wrong thing. A C4 tree derived from the
-existing directory layout declares the inherited structure to be the
-architecture, which for old code is usually accidental rather than designed.
-
-There is one case where adoption earns its cost, and it is the inverse one:
+gate then faithfully protects the wrong thing. So adoption does not reconstruct
+one. `adopt` (engine/adoption.py) does two mechanical things and invents nothing:
 
 ```text
-When the contract states what the code SHOULD do rather than what it does, the
-gate reports the gap immediately -- and that gap IS the work list.
-That is modernisation, not documentation. It presupposes that someone has
-already decided to restructure the system.
+THE GRAPH     one node per directory that holds source files; directories that
+              import each other are merged into their common ancestor (a
+              dependency cycle is a HARD error: they are one unit);
+              depends_on = the import edges. Every node carries `adopted:`.
+
+THE BASELINE  what the code does TODAY, recorded, not described:
+              - every function of every test file (helpers and fixtures too)
+              - every name another node imports, with its shape
+              and, per test file, the nodes it exercises.
 ```
 
-So: coexistence is the supported answer; adoption is worth its machinery only
-when a restructuring is already intended.
+And it adds one rule to the gate:
+
+```text
+What the baseline holds does not change silently.
+A baseline test changed or removed, or a used name broken, WITHOUT a revision
+of the contract of the node concerned, in the same change   -> HARD, the gate blocks.
+Additions are free. On a passing gate the tree becomes the baseline.
+```
+
+This restores the independence where it can exist. Nothing is claimed about the
+code as it was found -- it may be wrong, and the graph's shape is the
+directory layout, which for old code is usually accidental rather than
+designed. What is claimed is about every change AFTER adoption: the baseline
+was fixed before the change was made, so a change that loosens a test to fit
+new code, or breaks a caller, has to say so in a contract, where the people
+and agents who rely on the node read it. The contract of an adopted node thus
+starts empty of intent and fills with each revision; when it states the node's
+intent, `adopted` is removed and the node is an ordinary one.
+
+Limits, stated rather than hidden:
+
+```text
+- Mechanical: a "revision" is any change to the node's `contract`. Whether it
+  says the right thing is a judgement (H, or H' under the delegation).
+- Used names are held for Python. Other languages hold tests, as whole files.
+- A tangled codebase adopts coarsely: directories in an import cycle are one
+  node, in the worst case the whole project.
+- Behaviour no test holds and no other node uses is not in the baseline.
+```
+
+Coexistence stays the cheaper answer whenever the new code has a subtree of its
+own. Adoption is for work that changes the existing code itself.
 
 ## 8. The index must be generated
 

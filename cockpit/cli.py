@@ -27,6 +27,9 @@ git pre-commit hook can refuse a commit that drifts spec from code.
                                             # lay a floor: root, container, manifest,
                                             # invariants, and record it as accepted
   uv run python cli.py init     ROOT --like OLD   # the same floor again, elsewhere
+  uv run python cli.py adopt    ROOT [--id ID] [--exclude GLOB...] [--dry-run] [--by NAME]
+                                            # an EXISTING codebase: a node per source
+                                            # directory, and a baseline as its contract
   uv run python cli.py archetypes           # the stacks a floor can be laid for
   uv run python cli.py roles    ROOT [ROLE=MODEL...] [--clear]   # which model H asked
                                             # the harness for, per role (for the log)
@@ -544,16 +547,12 @@ def cmd_manuals(root: str) -> int:
     template."""
     import groundwork
     try:
-        texts = groundwork.manuals(root)
+        written = groundwork.write_manuals(root)
     except (FileNotFoundError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    for name, text in texts.items():
-        path = Path(root) / name
-        before = path.read_text(encoding="utf-8") if path.is_file() else None
-        path.write_text(text, encoding="utf-8")
-        print(f"{name}: " + ("unchanged" if before == text else
-                             "written" if before is None else "refreshed"))
+    for name, state in written:
+        print(f"{name}: {state}")
     return 0
 
 
@@ -815,6 +814,52 @@ def cmd_init(root: str, system_id: str, container: str, archetype: str, purpose:
     return 0
 
 
+def cmd_adopt(root: str, system_id: str | None, exclude: list[str], dry_run: bool,
+              by: str | None) -> int:
+    """Bring an existing codebase under the graph (engine/adoption.py): one node
+    per directory that holds source files, `depends_on` from the imports, and a
+    baseline -- today's tests and the names nodes use of each other -- as the
+    contract. No model is asked and no intent is invented; from here on, what
+    the baseline holds changes only with a contract revision."""
+    from engine import adoption, gate
+    try:
+        the_plan = adoption.plan(root, system_id=system_id, exclude=exclude)
+    except adoption.AdoptionError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    nodes = the_plan["nodes"]
+    print(f"adopt {the_plan['root']}: {the_plan['files']} source file(s) "
+          f"({', '.join(the_plan['extensions'])}) -> {len(nodes)} node(s)")
+    for doc in the_plan["documents"]:
+        print(f"  {doc}: a document, not a node -- named in the root's `excluded`")
+    for merge in the_plan["merges"]:
+        print(f"  merged into {merge['into']}: {', '.join(d or '.' for d in merge['directories'])} "
+              "(they import each other; a dependency cycle is one unit)")
+    for n in nodes:
+        deps = f"  -> {', '.join(n['depends_on'])}" if n["depends_on"] else ""
+        print(f"  {n['kind']:9} {n['id']:40} {n['files']:4} file(s){deps}")
+    if dry_run:
+        print("dry run: nothing written")
+        return 0
+    counts = adoption.apply(root, the_plan, by=by or getpass.getuser())
+    print(f"written: {counts['nodes']} SPEC.md, baseline of {counts['tests']} test "
+          f"function(s) and {counts['surface']} used name(s) (.sge/adoption.json), "
+          "accepted state started")
+    import groundwork
+    try:
+        for line in groundwork.adopted_floor(root):
+            print(f"  {line}")
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"the manuals could not be rendered: {exc}", file=sys.stderr)
+    result = gate.run(_load(root), root)
+    print(f"gate: {'BLOCK' if result['blocked'] else 'PASS'}"
+          + ("  (run `gate` for the report)" if result["blocked"] else ""))
+    if not result["blocked"]:
+        print("next: say what it should do -- `extend ROOT --must \"...\"` (/sge:extend) -- "
+              "then a run (/sge:run)")
+    return 1 if result["blocked"] else 0
+
+
 def cmd_duplicates(root: str) -> int:
     """Advisory: surface probable duplicate capabilities (lexical, never blocks)."""
     dups = capability.duplicates(_load(root), root)
@@ -901,6 +946,13 @@ def _main(argv: list[str] | None = None) -> int:
         sp = sub.add_parser(name)
         sp.add_argument("root", nargs="?", default=".")
     sub.add_parser("archetypes")
+    sp = sub.add_parser("adopt")
+    sp.add_argument("root")
+    sp.add_argument("--id", dest="system_id", help="the root node's id (default: the directory's name)")
+    sp.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                    help="files left outside the graph, as the root's `excluded`")
+    sp.add_argument("--dry-run", action="store_true", help="show the graph, write nothing")
+    sp.add_argument("--by", help="who adopts (default: the login name)")
     sp = sub.add_parser("roles")
     sp.add_argument("root")
     sp.add_argument("pairs", nargs="*", metavar="ROLE=MODEL",
@@ -1033,6 +1085,8 @@ def _main(argv: list[str] | None = None) -> int:
         return cmd_duplicates(args.root)
     if args.cmd == "index":
         return cmd_index(args.root)
+    if args.cmd == "adopt":
+        return cmd_adopt(args.root, args.system_id, args.exclude, args.dry_run, args.by)
     if args.cmd == "archetypes":
         return cmd_archetypes()
     if args.cmd == "roles":

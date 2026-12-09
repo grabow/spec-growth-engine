@@ -61,6 +61,10 @@ def unloaded_specs(root: str | Path) -> list[str]:
     root = Path(root)
     out: list[str] = []
     first: dict[str, str] = {}
+    # A repository that predates the graph may hold a document called SPEC.md.
+    # It is left alone only when a node says so: `excluded` names it.
+    from . import evidence            # evidence -> parser at import time
+    outside = set(evidence.excluded_map(load_nodes(root), root))
     for spec in sorted(root.rglob(SPEC_NAME)):
         try:
             meta = frontmatter.load(spec).metadata
@@ -68,6 +72,8 @@ def unloaded_specs(root: str | Path) -> list[str]:
             continue                      # invalid_specs reports those
         rel = str(spec.relative_to(root)) if spec.is_relative_to(root) else str(spec)
         nid = meta.get("id")
+        if not nid and str(spec.resolve()) in outside:
+            continue                      # declared: a document that shares the name
         if not nid:
             out.append(f"SPEC.md without id: {rel} -- it is no node, and whatever it "
                        "claims is unowned")
@@ -77,6 +83,19 @@ def unloaded_specs(root: str | Path) -> list[str]:
         else:
             first[nid] = rel
     return out
+
+
+def has_front_matter(path: str | Path) -> bool:
+    """True when a SPEC.md opens with a front-matter block -- what tells a node
+    file from a document that only shares the name (adoption asks)."""
+    try:
+        with Path(path).open(encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                if line.strip():
+                    return line.strip() == "---"
+    except OSError:
+        pass
+    return False
 
 
 def invalid_specs(root: str | Path) -> list[tuple[str, str]]:

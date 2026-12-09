@@ -66,6 +66,14 @@ _PY_IMPORT = re.compile(r"^\s*import\s+([\w.]+)(?:\s+as\s+\w+)?", re.M)
 _PY_FROM = re.compile(r"^\s*from\s+(\.*)([\w.]*)\s+import\s+(.+)$", re.M)
 
 
+# -------------------------------------------------------------------- Go -----
+_GO_EXT = {".go"}
+# a single `import [alias] "path"` and the block `import ( ... )`
+_GO_IMPORT_ONE = re.compile(r'^\s*import\s+(?:[\w.]+\s+)?"([^"]+)"', re.M)
+_GO_IMPORT_BLOCK = re.compile(r"^\s*import\s*\((.*?)\)", re.M | re.S)
+_GO_BLOCK_PATH = re.compile(r'^\s*(?:[\w.]+\s+)?"([^"]+)"', re.M)
+_GO_MODULE = re.compile(r"^\s*module\s+(\S+)", re.M)
+
 # --------------------------------------------------------------- ownership ---
 # Directories that hold BUILD OUTPUT or vendored code: never authored, so never
 # owned. Defined once, here, because ownership is resolved here -- drift and
@@ -310,7 +318,7 @@ def _dart_edges(
 
 
 # ------------------------------------------------------------------ Python ---
-def _py_module_file(parts: list[str], roots: list[Path]) -> Path | None:
+def _py_module_file_on_disk(parts: list[str], roots: list[Path]) -> Path | None:
     """Resolve a dotted module ['a','b','c'] to a .py / package file under any root."""
     for root in roots:
         base = root.joinpath(*parts)
@@ -320,6 +328,29 @@ def _py_module_file(parts: list[str], roots: list[Path]) -> Path | None:
     return None
 
 
+def _py_index(py_files: list[str]) -> dict[tuple[str, ...], str]:
+    """Dotted module -> file, for ABSOLUTE imports among `py_files`.
+
+    An absolute import may be rooted at any ancestor directory of a scanned
+    file (src layouts, namespace packages, a tests tree beside the code), so
+    `a.b.c` names every scanned file whose path ends in a/b/c.py, a/b/c.pyi or
+    a/b/c/__init__.py. Asking the file system that question once per import
+    and per root is what made a 600-file project take minutes; this answers it
+    from the file list. Where two files fit, a module wins over a package, a
+    package over a stub, and then the shorter path: one answer, every time."""
+    best: dict[tuple[str, ...], tuple[tuple[int, int, str], str]] = {}
+    for f in py_files:
+        p = Path(f)
+        package = p.stem == "__init__"
+        module = list(p.parts[:-1]) + ([] if package else [p.stem])
+        rank = (2 if p.suffix == ".pyi" else 1 if package else 0, len(f), f)
+        for i in range(1, len(module)):
+            key = tuple(module[i:])
+            if key not in best or rank < best[key][0]:
+                best[key] = (rank, f)
+    return {key: f for key, (_, f) in best.items()}
+
+
 def _py_edges(
     files: list[str], owners: dict[str, set[str]], project_root: Path
 ) -> list[tuple[str, str]]:
@@ -327,11 +358,18 @@ def _py_edges(
     py_files = [f for f in files if Path(f).suffix in _PY_EXT]
     if not py_files:
         return []
-    # Absolute imports may be rooted at project_root or any owned-file ancestor.
-    abs_roots = {project_root}
-    for f in py_files:
-        abs_roots.update(Path(f).parents)
-    abs_roots = list(abs_roots)
+    index = _py_index(py_files)
+
+    class _Abs(list):
+        """Marks an absolute lookup: answered from the index, not the disk."""
+
+    abs_roots = _Abs()
+
+    def _py_module_file(parts: list[str], roots) -> Path | None:
+        if isinstance(roots, _Abs):
+            hit = index.get(tuple(parts))
+            return Path(hit) if hit else None
+        return _py_module_file_on_disk(parts, roots)
 
     def _emit(importer: str, target: Path | None) -> None:
         if target and str(target) in owners and str(target) != importer:
@@ -363,6 +401,59 @@ def _py_edges(
                 if not name or name == "*":
                     continue
                 _emit(f, _py_module_file([*mod_parts, name], roots))
+    return edges
+
+
+# -------------------------------------------------------------------- Go -----
+def _go_imports(text: str) -> list[str]:
+    """Import paths of a Go source file (single imports and import blocks)."""
+    paths = _GO_IMPORT_ONE.findall(text)
+    for block in _GO_IMPORT_BLOCK.findall(text):
+        paths += _GO_BLOCK_PATH.findall(block)
+    return paths
+
+
+def _go_module(fp: Path, project_root: Path, cache: dict[Path, tuple[str, Path] | None]):
+    """(module path, module dir) of the go.mod nearest above `fp`, or None."""
+    for base in fp.parents:
+        if base not in cache:
+            mod = base / "go.mod"
+            m = _GO_MODULE.search(_read(str(mod))) if mod.is_file() else None
+            cache[base] = (m.group(1), base) if m else None
+        if cache[base]:
+            return cache[base]
+        if base == project_root:
+            break
+    return None
+
+
+def _go_edges(
+    files: list[str], owners: dict[str, set[str]], project_root: Path
+) -> list[tuple[str, str]]:
+    """A Go import names a package, which is a directory: `import "mod/internal/x"`
+    is an edge to every owned non-test .go file in <module dir>/internal/x."""
+    go_files = [f for f in files if Path(f).suffix in _GO_EXT]
+    if not go_files:
+        return []
+    by_dir: dict[Path, list[str]] = defaultdict(list)
+    for f in go_files:
+        if not f.endswith("_test.go"):
+            by_dir[Path(f).parent].append(f)
+    cache: dict[Path, tuple[str, Path] | None] = {}
+    edges: list[tuple[str, str]] = []
+    for f in go_files:
+        fp = Path(f)
+        mod = _go_module(fp, project_root, cache)
+        if not mod:
+            continue
+        module, mod_dir = mod
+        for path in _go_imports(_read(f)):
+            if path != module and not path.startswith(module + "/"):
+                continue  # standard library or another module
+            pkg_dir = (mod_dir / path[len(module):].lstrip("/")).resolve()
+            for target in by_dir.get(pkg_dir, ()):
+                if target != f and target in owners:
+                    edges.append((f, target))
     return edges
 
 
@@ -414,6 +505,16 @@ def _file_external_libs(
         for spec in _DART_DIRECTIVE.findall(text):
             if spec.startswith("package:"):
                 libs.add("package:" + spec[len("package:"):].split("/")[0])
+    elif fp.suffix in _GO_EXT:
+        mod = _go_module(fp.resolve(), Path(fp.resolve().anchor), {})  # nearest go.mod
+        module = mod[0] if mod else None
+        for path in _go_imports(text):
+            first = path.split("/")[0]
+            if "." not in first:
+                continue  # standard library: no domain in the first element
+            if module and (path == module or path.startswith(module + "/")):
+                continue  # owned -> internal
+            libs.add("/".join(path.split("/")[:3]))
     elif fp.suffix in _PY_EXT:
         mods: set[str] = set()
         mods.update(_PY_IMPORT.findall(text))
@@ -424,7 +525,7 @@ def _file_external_libs(
             top = mod.split(".")[0]
             if top in _PY_STDLIB:
                 continue
-            if _py_module_file(mod.split("."), abs_roots):  # owned -> internal
+            if _py_module_file_on_disk(mod.split("."), abs_roots):  # owned -> internal
                 continue
             libs.add(top)
     return libs
@@ -458,7 +559,7 @@ def external_dependencies(
 def build_evidence(nodes: dict[str, dict], project_root: str | Path) -> dict:
     """Return {'owners': {file: {nid}}, 'edges': [(importer, imported)]}.
 
-    Import edges are detected per language (TS/JS, Java, Kotlin, Dart, Python)
+    Import edges are detected per language (TS/JS, Java, Kotlin, Dart, Python, Go)
     and kept only when both endpoints are owned source files."""
     root = Path(project_root)
     owners = ownership_map(nodes, project_root)
@@ -468,6 +569,7 @@ def build_evidence(nodes: dict[str, dict], project_root: str | Path) -> dict:
     edges += _jvm_edges(files, owners)
     edges += _dart_edges(files, owners, root)
     edges += _py_edges(files, owners, root)
+    edges += _go_edges(files, owners, root)
     # de-duplicate while preserving order
     seen: set[tuple[str, str]] = set()
     uniq: list[tuple[str, str]] = []

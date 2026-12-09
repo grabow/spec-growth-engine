@@ -261,8 +261,7 @@ def apply(root: str | Path, actions: list[Action]) -> list[str]:
             done.append(f"the answers -> {ANSWERS_FILE} (to lay this floor again, "
                         "elsewhere: --like)")
         elif isinstance(action, RenderManuals):
-            for name, text in manuals(root).items():
-                (root / name).write_text(text, encoding="utf-8")
+            for name, _state in write_manuals(root):
                 done.append(f"{name} -- the manual a run reads, with this project's paths")
         elif isinstance(action, AcceptAll):
             n = accepted.accept_all(parser.load_nodes(root), root, by=action.by)
@@ -373,7 +372,7 @@ _ARCHETYPE_BY_MANIFEST = {name: key for key, (name, _text) in layouts.MANIFESTS.
 def _archetype(container_dir: Path) -> str:
     """Which archetype this container was laid with, read back from the manifest
     beside its spec. Nothing records the key, and nothing needs to: the file name
-    is the choice (pyproject.toml, Cargo.toml, package.json, pom.xml)."""
+    is the choice (pyproject.toml, Cargo.toml, go.mod, package.json, pom.xml)."""
     for name, key in _ARCHETYPE_BY_MANIFEST.items():
         if (container_dir / name).is_file():
             return key
@@ -385,7 +384,10 @@ def _values(root: Path) -> dict:
     container is the one node of that kind, its stack is its manifest, and the
     test command is what `test` would run (testrun)."""
     import testrun
+    from engine import adoption
     nodes = parser.load_nodes(root)
+    if adoption.adopted(root):
+        return _adopted_values(root, nodes)
     containers = [nid for nid, n in nodes.items() if n.get("kind") == "container"]
     container = containers[0] if containers else ""
     node = nodes.get(container, {})
@@ -394,15 +396,11 @@ def _values(root: Path) -> dict:
     key = _archetype(directory)
     label = dict(layouts.labels()).get(key, "freeform")
     command = testrun.test_command(testrun.build_root_for_node(node, str(root))) if node else None
-    cockpit = Path(__file__).resolve().parent
     lines = layouts.template(key)
     code_dir = next((ln for ln in lines if ln.startswith("Code layout")), "")
     test_dir = next((ln for ln in lines if ln.startswith("A component owns its own tests")), "")
     return {
-        # SGE_ACTOR=I: the manuals are an AGENT's -- what it asks P for is recorded
-        # as the intent author's, not as H's (engine/intents.py)
-        "SGE_CLI": f"env SGE_ACTOR=I uv run --quiet --project {cockpit} python {cockpit}/cli.py",
-        "SPEC_ROOT": str(root),
+        **_common_values(root),
         "CONTAINER": f"{container}  ({label})" if container else "none yet -- propose one",
         "CODE_DIR": code_dir.replace("{container}", path) or "the container's layout invariant",
         "TEST_DIR": test_dir.replace("{container}", path) or "the container's layout invariant",
@@ -410,15 +408,175 @@ def _values(root: Path) -> dict:
                     else "none yet: no build manifest, so `test` finds no build root",
         "GIVEN": f"SPEC.md, ARCHITECTURE.md, {path}/SPEC.md" if container
                  else "SPEC.md, ARCHITECTURE.md",
+    }
+
+
+def _common_values(root: Path) -> dict:
+    cockpit = Path(__file__).resolve().parent
+    return {
+        # SGE_ACTOR=I: the manuals are an AGENT's -- what it asks P for is recorded
+        # as the intent author's, not as H's (engine/intents.py)
+        "SGE_CLI": f"env SGE_ACTOR=I uv run --quiet --project {cockpit} python {cockpit}/cli.py",
+        "SPEC_ROOT": str(root),
         "METHOD_DOCS": str(_METHOD),
     }
 
 
-def manuals(root: str | Path) -> dict[str, str]:
+def _adopted_values(root: Path, nodes: dict) -> dict:
+    """The placeholders for an ADOPTED project (engine/adoption.py). There is no
+    one container and no archetype layout to read them from: the code lies where
+    it lay, a node per source directory, and the tests are run the way the
+    manifest at the project root says -- or, without one there, from the first
+    build root that has a test command."""
+    import testrun
+    command = testrun.test_command(root)
+    where = ""
+    if command is None:
+        for build_root in testrun.build_roots(nodes, str(root)):
+            command, where = testrun.test_command(build_root), str(build_root)
+            break
+    if command and where and Path(where).resolve() != root.resolve():
+        test_cmd = f"cd {Path(where).resolve().relative_to(root.resolve())} && {' '.join(command)}"
+    elif command:
+        test_cmd = " ".join(command)
+    else:
+        test_cmd = "none found: no build manifest, so `test` finds no build root"
+    given = "ARCHITECTURE.md" if (root / "ARCHITECTURE.md").is_file() else (
+        "nothing -- every node here was adopted; a contract is revised under "
+        "the baseline rule")
+    return {
+        **_common_values(root),
+        "CONTAINER": f"adopted project -- {len(nodes)} node(s), one per source directory",
+        "CODE_DIR": "where the project keeps it. A new file belongs to the node that "
+                    "owns its directory",
+        "TEST_DIR": "where the project keeps them, beside the tests that are there",
+        "TEST_CMD": test_cmd,
+        "GIVEN": given,
+    }
+
+
+# ---- where the manuals lie ------------------------------------------------------
+#
+# `AGENTS.md` is a conventional name: a project that existed before it was
+# adopted often has one, with its own instructions to agents. That file is the
+# project's and is not overwritten. The method's manual then lies beside it under
+# its own name, and the project's file gets a short block that points there.
+
+OWN_PREFIX = "SGE-"
+_GENERATED = "GENERATED for this project by cockpit/groundwork.py"
+_POINTER_BEGIN = "<!-- SGE:BEGIN (written by the Spec Growth Engine; `cli.py manuals` renews it) -->"
+_POINTER_END = "<!-- SGE:END -->"
+
+
+def is_generated(path: Path) -> bool:
+    try:
+        return _GENERATED in path.read_text(encoding="utf-8", errors="ignore")[:600]
+    except OSError:
+        return False
+
+
+def manual_file(root: str | Path, name: str) -> Path:
+    """Where the manual `name` (AGENTS.md, ORCHESTRATOR.md) of this project lies:
+    under its own name, or -- when the project keeps a file of that name itself --
+    beside it as SGE-<name>. The file's presence is the record of that choice."""
+    root = Path(root)
+    own = root / (OWN_PREFIX + name)
+    return own if own.is_file() else root / name
+
+
+def manual_names(root: str | Path, *, keep_foreign: bool = False) -> dict[str, str]:
+    """{manual: the file name it has in this project}. `keep_foreign`: a file of a
+    manual's name that this module did not write is the project's own, and the
+    manual moves beside it (adoption). Without it the choice already made
+    stands -- `cli.py manuals` on a project never moves a manual."""
+    root = Path(root)
+    out = {}
+    for name in _TEMPLATES:
+        path = manual_file(root, name)
+        if keep_foreign and path.name == name and path.is_file() and not is_generated(path):
+            path = root / (OWN_PREFIX + name)
+        out[name] = path.name
+    return out
+
+
+def _pointer(names: dict[str, str]) -> str:
+    agents, lead = names["AGENTS.md"], names["ORCHESTRATOR.md"]
+    return "\n".join([
+        _POINTER_BEGIN,
+        "## Spec Growth Engine",
+        "",
+        "This project is under the Spec Growth Engine: every directory with source "
+        "files has a `SPEC.md`, and a gate checks a change against them.",
+        "",
+        f"- `{agents}` is the method's manual. Read it before you change a spec, "
+        "code or a test.",
+        f"- `{lead}` is the manual for the agent that leads a run.",
+        "- `GOAL.md` is the goal a run is measured against.",
+        "",
+        "What this file says about the project holds as before; the manual adds the "
+        "rules the gate enforces.",
+        _POINTER_END,
+        "",
+    ])
+
+
+def _with_pointer(text: str, block: str) -> str:
+    if _POINTER_BEGIN in text and _POINTER_END in text:
+        start = text.index(_POINTER_BEGIN)
+        end = text.index(_POINTER_END) + len(_POINTER_END)
+        return text[:start] + block.rstrip("\n") + text[end:]
+    return text.rstrip("\n") + "\n\n" + block
+
+
+def write_manuals(root: str | Path, *, keep_foreign: bool = False) -> list[tuple[str, str]]:
+    """Render the manuals into the project. Returns [(file name, "written" |
+    "refreshed" | "unchanged")], the pointer block in a project's own AGENTS.md
+    included. Raises what `manuals` raises."""
+    root = Path(root)
+    names = manual_names(root, keep_foreign=keep_foreign)
+    out = []
+
+    def put(path: Path, text: str, note: str = "") -> None:
+        before = path.read_text(encoding="utf-8") if path.is_file() else None
+        if before != text:
+            path.write_text(text, encoding="utf-8")
+        out.append((path.name + note, "unchanged" if before == text else
+                    "written" if before is None else "refreshed"))
+
+    for name, text in manuals(root, names=names).items():
+        put(root / name, text)
+    theirs = root / "AGENTS.md"
+    if names["AGENTS.md"] != "AGENTS.md" and theirs.is_file():
+        put(theirs, _with_pointer(theirs.read_text(encoding="utf-8"), _pointer(names)),
+            " (the project's own: pointer block)")
+    return out
+
+
+def adopted_floor(root: str | Path) -> list[str]:
+    """What an adopted project still lacks before a run (rounds.blockers): the
+    manuals, and a GOAL.md. The goal is a skeleton -- nobody has said yet what
+    the project should do NEXT; `extend` adds that, and a run builds it. A
+    GOAL.md that is there is left as it is."""
+    root = Path(root)
+    done = [f"{name}: {state}" for name, state in write_manuals(root, keep_foreign=True)]
+    goal = root / "GOAL.md"
+    if goal.is_file():
+        done.append("GOAL.md: kept as it is")
+    else:
+        goal.write_text(task_text(WriteTask("", "")), encoding="utf-8")
+        done.append("GOAL.md: written, empty -- `extend ROOT --must ...` says what "
+                    "the project should do next")
+    return done
+
+
+def manuals(root: str | Path, names: dict[str, str] | None = None) -> dict[str, str]:
     """{file name: text} for the manuals of THIS project. Raises FileNotFoundError
-    when the method's templates are not beside the cockpit."""
+    when the method's templates are not beside the cockpit. `names` says under
+    which file name each manual lies (default: where it lies now, `manual_names`);
+    the text names the files as they are called here."""
     root = Path(root)
     values = _values(root)
+    names = names or manual_names(root)
     out = {}
     for name, template in _TEMPLATES.items():
         text = (_METHOD / template).read_text(encoding="utf-8")
@@ -426,8 +584,11 @@ def manuals(root: str | Path) -> dict[str, str]:
         for key, value in values.items():
             body = body.replace("{{" + key + "}}", value)
         head = text[: text.index("## This project")].split("\n", 1)[0]
-        out[name] = (f"{head}\n\n<!-- GENERATED for this project by cockpit/groundwork.py"
-                     f"\n     from spec-growth-engine/{template} -- `cli.py manuals ROOT`"
-                     f"\n     (or Refresh Manuals in the cockpit) renders it again. -->\n\n"
-                     + body)
+        for manual, called in names.items():
+            if called != manual:
+                body = body.replace(manual, called)
+        out[names[name]] = (f"{head}\n\n<!-- {_GENERATED}"
+                            f"\n     from spec-growth-engine/{template} -- `cli.py manuals ROOT`"
+                            f"\n     (or Refresh Manuals in the cockpit) renders it again. -->\n\n"
+                            + body)
     return out

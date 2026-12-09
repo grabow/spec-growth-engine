@@ -204,3 +204,13 @@ def test_without_an_archetype_nothing_is_seeded_and_nothing_is_claimed(graph_roo
     _nid, path = nodeops.new_node("app", "svc", "container", nodes)
     assert frontmatter.load(path).metadata["code"] == []
     assert not (graph_root / "svc" / "pyproject.toml").exists()
+
+
+def test_go_module_seeds_its_manifest_and_colocated_tests():
+    name, text = layouts.manifest("go-module", "tools/mlreport")
+    assert name == "go.mod"
+    assert text.startswith("module mlreport\n") and "\ngo 1." in text
+    lines = layouts.template("go-module")
+    assert any("{container}/go.mod" in s for s in lines)
+    assert any("{container}/internal/<name>/**" in s for s in lines)
+    assert any("foo_test.go" in s for s in lines)              # tests co-located, owned by the glob

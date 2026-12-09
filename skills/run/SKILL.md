@@ -12,8 +12,10 @@ no line of code: a planner (P) and a coder (C) do, and a reviewer (H') and the
 engine (E) check the result. The user is **H**: what is above you is theirs.
 
 Your manual is the project's own: **`ORCHESTRATOR.md`**, and with it
-`AGENTS.md` (the method). Read both completely, and `GOAL.md`, before anything
-else. Everything in them holds. This skill only adds how this harness does what
+`AGENTS.md` (the method). In a project that keeps a file of one of these names
+itself -- an adopted project often has its own `AGENTS.md` -- the manual lies
+beside it as `SGE-AGENTS.md` or `SGE-ORCHESTRATOR.md`; that one is meant. Read
+both completely, and `GOAL.md`, before anything else. Everything in them holds. This skill only adds how this harness does what
 the manual asks.
 
 ## The engine

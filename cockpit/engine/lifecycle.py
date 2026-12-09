@@ -108,6 +108,7 @@ def status_issues(nodes: dict[str, dict], project_root: str | Path) -> list[tupl
     rule: `verified` without passing test evidence is a HARD error."""
     ev = load_evidence(project_root)
     out: list[tuple[str, str]] = []
+    parents = {n.get("parent") for n in nodes.values()}
     for nid, n in nodes.items():
         st = n.get("status")
         kind = n.get("kind")
@@ -122,7 +123,9 @@ def status_issues(nodes: dict[str, dict], project_root: str | Path) -> list[tupl
                 out.append(("HARD", f"status 'verified' but last test evidence is "
                                     f"'{rec.get('status')}': {nid}"))
         if st in ("implemented", "verified") and kind == "component":
-            if not code_evidence.resolve_node_files(n, project_root):
+            # a node with children is realized by them (below); only a leaf that
+            # claims to be built must own code itself
+            if nid not in parents and not code_evidence.resolve_node_files(n, project_root):
                 out.append(("WARN", f"status '{st}' but node owns no existing code: {nid}"))
 
     # A node is realized BY ITS CHILDREN as well as by its own code, so it cannot

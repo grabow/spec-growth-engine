@@ -43,7 +43,7 @@ _TEST_NAME = re.compile(
     re.VERBOSE,
 )
 _SCANNABLE = {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
-              ".java", ".kt", ".kts", ".dart", ".py", ".pyi"}
+              ".java", ".kt", ".kts", ".dart", ".py", ".pyi", ".go"}
 # build output / vendored trees are never sources of evidence -- the same
 # definition drift and ownership use (evidence.EXCLUDED_DIRS)
 

@@ -110,6 +110,46 @@ def test_python_plain_import(tmp_path):
     assert ("app/main.py", "app/greet.py") in _edge_names(ev, tmp_path)
 
 
+def _go_project(tmp_path, main_src):
+    app = tmp_path / "app"
+    (app / "internal" / "report").mkdir(parents=True)
+    (app / "internal" / "store").mkdir(parents=True)
+    (app / "go.mod").write_text("module example.com/app\n\ngo 1.22\n", encoding="utf-8")
+    (app / "main.go").write_text(main_src, encoding="utf-8")
+    (app / "internal" / "report" / "report.go").write_text(
+        'package report\n\nimport "example.com/app/internal/store"\n\n'
+        "func Latest() string { return store.Get() }\n", encoding="utf-8")
+    (app / "internal" / "report" / "report_test.go").write_text(
+        "package report\n", encoding="utf-8")
+    (app / "internal" / "store" / "store.go").write_text(
+        'package store\n\nfunc Get() string { return "x" }\n', encoding="utf-8")
+    return {"main": {"code": ["app/main.go"]},
+            "report": {"code": ["app/internal/report/**"]},
+            "store": {"code": ["app/internal/store/**"]}}
+
+
+def test_go_single_import_is_an_edge_to_every_file_of_the_package(tmp_path):
+    nodes = _go_project(tmp_path, 'package main\n\nimport "example.com/app/internal/report"\n')
+    edges = _edge_names(evidence.build_evidence(nodes, tmp_path), tmp_path)
+    assert ("app/main.go", "app/internal/report/report.go") in edges
+    assert ("app/internal/report/report.go", "app/internal/store/store.go") in edges
+    # a package's tests are not part of what an importer gets
+    assert not any(t.endswith("_test.go") for _, t in edges)
+
+
+def test_go_import_block_with_aliases_and_stdlib(tmp_path):
+    nodes = _go_project(tmp_path, 'package main\n\nimport (\n\t"fmt"\n\t"net/http"\n'
+                        '\trep "example.com/app/internal/report"\n'
+                        '\t_ "example.com/app/internal/store"\n'
+                        '\t"github.com/spf13/cobra"\n)\n')
+    edges = _edge_names(evidence.build_evidence(nodes, tmp_path), tmp_path)
+    assert ("app/main.go", "app/internal/report/report.go") in edges
+    assert ("app/main.go", "app/internal/store/store.go") in edges
+    assert all(s == "app/main.go" or s.startswith("app/internal/") for s, _ in edges)
+    libs = evidence.external_dependencies(nodes, tmp_path)
+    assert libs["main"] == {"github.com/spf13/cobra"}   # stdlib and own module excluded
+
+
 # ------------------------------------------ external imports must be ignored --
 def test_external_imports_ignored(tmp_path):
     (tmp_path / "app").mkdir()

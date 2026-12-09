@@ -37,7 +37,7 @@ import json
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from engine import autonomy, iteration, lifecycle, parser, unsupervised as unsup
+from engine import adoption, autonomy, iteration, lifecycle, parser, unsupervised as unsup
 
 STORE = Path(".sge")
 AUDIT = STORE / "autonomy.jsonl"
@@ -256,9 +256,14 @@ def blockers(root: str | Path, task: str | Path | None = None,
     goal_file = Path(task) if task else root / "GOAL.md"
     if not goal_file.is_file():
         out.append(f"no goal: {goal_file} is missing -- it is what H' checks the run against")
+    import groundwork
     for name, who in (("ORCHESTRATOR.md", "the intent author"),
                       ("AGENTS.md", "the method")):
-        if not (root / name).is_file():
+        # a project that keeps its own file of that name has the manual beside it
+        manual = groundwork.manual_file(root, name)
+        if not manual.is_file() or (manual.name == name == "AGENTS.md"
+                                    and adoption.adopted(root)
+                                    and not groundwork.is_generated(manual)):
             out.append(f"no manual for {who}: {root}/{name} is missing "
                        f"(`cli.py manuals ROOT` renders both)")
     if unsupervised and not autonomy.delegated(root):

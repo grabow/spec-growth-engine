@@ -63,7 +63,8 @@ what it says.", and then runs the same command again.
 
 The agent asks what this leaves open -- at most four questions, each with
 options: which stack (it lists the ones a floor can be laid for:
-`python-uv-src`, `java-maven-single`, `node-react`, `rust-cargo`, `freeform`),
+`python-uv-src`, `java-maven-single`, `node-react`, `rust-cargo`, `go-module`,
+`freeform`),
 what happens on an input that is no number, whether a game can be played again.
 It does not ask how to split the program into components: that is the run's to
 decide.
@@ -216,12 +217,41 @@ it in the cockpit, edit, **Save** -- a HARD change asks before it is written --
 and **Validate > Gate**. The gate, drift and the test evidence need no agent at
 all.
 
+### Step 10 -- Code that is already there (/sge:adopt)
+
+`/sge:goal` starts from nothing. A project that already has code is ADOPTED
+instead: start `claude` in its directory and say
+
+```text
+/sge:adopt
+```
+
+It shows first what it would write (`sge adopt . --dry-run`): one node per
+directory that holds source files, directories that import each other merged
+into one, `depends_on` from the imports. You say what stays outside --
+generated or vendored code, one-off scripts; never tests. Then it writes a
+`SPEC.md` per node, the manuals and an empty `GOAL.md`, and runs the gate.
+
+No model is asked and no intent is invented. The contract of an adopted node
+is its BASELINE (`.sge/adoption.json`): the test functions as they are, and the
+names other nodes use of it. From then on the gate holds one rule: a change
+that edits or removes an existing test, or breaks a used name, must revise the
+contract of the node concerned in the same change -- saying what changes and
+why. Adding tests and names needs nothing.
+
+If the project has an `AGENTS.md` of its own, it stays: the method's manual
+lies beside it as `SGE-AGENTS.md`, and the project's file gets a short marked
+block pointing there. What next is the same as for a met goal: `/sge:extend`
+with what it should do, then `/sge:run`.
+
 ## Part 3 -- Reference
 
 ### The skills
 
 ```text
 /sge:goal [wish]            a wish -> questions -> GOAL.md + the floor
+/sge:adopt [--exclude G]    existing code -> a node per source directory,
+                            today's tests as the baseline, empty GOAL.md
 /sge:run [N] [unsupervised] the intent author, in at most N rounds (default 5)
 /sge:decide [answer]        what waits for you, one at a time; records the answer
 /sge:extend [wish]          a met goal: proposals, your choice, appended
@@ -263,6 +293,7 @@ Open                 another project directory
 New Project...       lay a floor: root, container, invariants, manuals, GOAL.md
 New Project Like...  the floor another project was laid with, in a new directory
 Refresh Manuals      render AGENTS.md and ORCHESTRATOR.md again from the templates
+                     (SGE-AGENTS.md, where the project keeps an AGENTS.md of its own)
 Reload               read the files again -- after a round
 ```
 

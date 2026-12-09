@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import accepted, changeset, drift, validate
+from . import accepted, adoption, changeset, drift, validate
 
 
 def blocked(report: str) -> bool:
@@ -28,6 +28,10 @@ def run(nodes: dict[str, dict], root: str | Path, *, clear: bool = True) -> dict
     v, d = validate.run(nodes, str(root)), drift.run(nodes, str(root))
     out = {"validate": v, "drift": d, "blocked": blocked(v) or blocked(d),
            "tracked": accepted.tracked(root), "pending": [], "cleared": [], "waiting": []}
+    # an adopted project: on a pass the tree as it is becomes the baseline --
+    # what was revised is stated, what was added is held from now on
+    if clear and not out["blocked"]:
+        adoption.refresh(nodes, root)
     if not out["tracked"]:
         return out
     try:

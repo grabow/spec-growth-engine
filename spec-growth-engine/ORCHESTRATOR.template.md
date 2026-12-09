@@ -188,6 +188,26 @@ Every intent you write is recorded as the node's growth history, with you as
 its author (`intents ID` shows it). H reads it to see how you grew the graph;
 the reviewer judges a changed promise against it.
 
+## In an adopted project
+
+When the nodes carry `adopted:`, the graph was written from code that already
+existed (`adopt`), and nobody stated their intent: a contract is the BASELINE
+-- the tests as they were, the names other nodes use. The method is unchanged;
+three things follow from where you start:
+
+- **Grow by `revise`, not by `draft`.** The code of a directory is owned by
+  the node of that directory. A change to it is a revision of that node --
+  say what it must do from now on, and why -- not a new node beside it. Draft
+  a node only for a new directory.
+- **A changed or removed test is a contract change.** If the goal changes
+  behaviour an existing test pins, the revision of the node that owns the test
+  (or the code it tests) says so, in the same step. The gate names the nodes;
+  do not let C loosen a test instead.
+- **The project's own way of working holds.** Its instructions to agents, its
+  documentation and any specification documents of its own are kept in line
+  with the change, as the project asks -- in the intent you give P and C, not
+  afterwards.
+
 ## When a decision is above you
 
 Some decisions are not yours: an invariant that reaches every node

@@ -65,3 +65,19 @@ def test_the_example_graphs_have_no_spec_that_is_no_node():
     here = Path(__file__).resolve().parent.parent
     for root in (here / "example", here / "example-ts"):
         assert parser.unloaded_specs(root) == [], root
+
+
+def test_a_document_called_spec_md_is_left_alone_only_when_excluded_names_it(graph_root):
+    """An existing repository may hold a written specification called SPEC.md.
+    Unnamed it is the mistake reported above; a node's `excluded` says it is a
+    document, and then it is neither a node nor an error."""
+    import frontmatter
+    doc = graph_root / "docs" / "SPEC.md"
+    doc.parent.mkdir()
+    doc.write_text("# The product specification\n\nProse.\n", encoding="utf-8")
+    assert any("docs/SPEC.md" in r for r in parser.unloaded_specs(graph_root))
+    root_spec = next(p for p in graph_root.glob("SPEC.md"))
+    post = frontmatter.load(root_spec)
+    post.metadata["excluded"] = ["docs/SPEC.md"]
+    root_spec.write_text(frontmatter.dumps(post, sort_keys=False) + "\n", encoding="utf-8")
+    assert parser.unloaded_specs(graph_root) == []

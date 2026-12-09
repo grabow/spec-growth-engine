@@ -8,6 +8,9 @@ subagents play the roles.
 ```text
 /sge:goal [wish]             a wish -> the questions it leaves open -> the
                              project's floor and GOAL.md
+/sge:adopt [--exclude GLOB]  code that is already there -> a node per source
+                             directory, today's tests as the baseline, the
+                             manuals and an empty GOAL.md
 /sge:run [N] [unsupervised] [ROLE=MODEL ...]
                              work GOAL.md off in at most N rounds (default 5):
                              you are the intent author, a planner and a coder
