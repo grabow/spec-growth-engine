@@ -429,8 +429,9 @@ And it adds one rule to the gate:
 
 ```text
 What the baseline holds does not change silently.
-A baseline test changed or removed, or a used name broken, WITHOUT a revision
-of the contract of the node concerned, in the same change   -> HARD, the gate blocks.
+A baseline test changed or removed that the contract of the node concerned
+does not NAME, with its reason, in the same change           -> HARD, the gate blocks.
+A used name broken WITHOUT a revision of that contract        -> HARD, the gate blocks.
 Additions are free. On a passing gate the tree becomes the baseline.
 ```
 

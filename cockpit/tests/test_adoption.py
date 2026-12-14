@@ -140,7 +140,8 @@ def test_adoption_refuses_a_directory_with_no_source(tmp_path):
 def test_the_baseline_holds_test_functions_helpers_included(repo):
     _adopt(repo, exclude=["scripts/**"])
     base = adoption.load(repo)
-    assert set(base["tests"]) == {"tests/test_model.py::_visible",
+    assert set(base["tests"]) == {"tests/test_model.py::<module>",
+                                  "tests/test_model.py::_visible",
                                   "tests/test_model.py::test_label",
                                   "tests/test_model.py::test_visible"}
     assert all(rec["pins"] == ["src.pkg"] for rec in base["tests"].values())
@@ -155,17 +156,113 @@ def test_the_baseline_holds_the_names_other_nodes_use(repo):
 
 # ---- the rule ---------------------------------------------------------------
 
-def test_a_loosened_test_helper_blocks_until_the_contract_says_so(repo):
+def _state(root: Path, nid: str, tests: list[str] | str, because: str = "said so") -> None:
+    """Name baseline test changes in a node's contract (`baseline_changes`)."""
+    node = parser.load_nodes(root)[nid]
+    post = frontmatter.load(node["_path"])
+    entry = {"tests": tests}
+    if because:
+        entry["because"] = because
+    post.metadata["contract"].setdefault("baseline_changes", []).append(entry)
+    Path(node["_path"]).write_text(frontmatter.dumps(post, sort_keys=False) + "\n",
+                                   encoding="utf-8")
+
+
+def test_a_loosened_test_helper_blocks_until_a_revision_names_it(repo):
     _adopt(repo, exclude=["scripts/**"])
     _edit(repo, "tests/test_model.py", "('_x',)", "('_x', 'name')")
     blocked = _gate(repo)
     assert blocked["blocked"]
-    assert "baseline test(s) changed without a contract revision of src.pkg" in blocked["drift"]
+    assert "baseline test(s) changed that no revision names" in blocked["drift"]
     assert "tests/test_model.py::_visible" in blocked["drift"]
+    assert "contract.baseline_changes` of src.pkg" in blocked["drift"]
 
-    _revise(repo, "src.pkg", "The parity helper leaves `name` out.")
+    _state(repo, "src.pkg", ["tests/test_model.py::_visible"],
+           "The parity helper leaves `name` out.")
     assert not _gate(repo)["blocked"]
-    assert not _gate(repo)["blocked"], "the revision was taken into the baseline"
+    assert not _gate(repo)["blocked"], "the statement was taken into the baseline"
+
+
+def test_a_revision_of_the_contract_alone_frees_no_test(repo):
+    """The task revises the contract anyway: that must not free every test of
+    the node (a coder loosened a parity helper under such a revision)."""
+    _adopt(repo, exclude=["scripts/**"])
+    _edit(repo, "tests/test_model.py", "('_x',)", "('_x', 'name')")
+    _revise(repo, "src.pkg", "Items carry a level now.")
+    blocked = _gate(repo)
+    assert blocked["blocked"] and "tests/test_model.py::_visible" in blocked["drift"]
+
+
+def test_a_statement_frees_the_tests_it_names_and_no_other(repo):
+    _adopt(repo, exclude=["scripts/**"])
+    _edit(repo, "tests/test_model.py", "('_x',)", "('_x', 'name')")
+    _edit(repo, "tests/test_model.py", "label() == 'a'", "label() != 'b'")
+    _state(repo, "src.pkg", ["tests/test_model.py::test_label"])
+    blocked = _gate(repo)
+    assert blocked["blocked"]
+    assert "::_visible" in blocked["drift"] and "::test_label" not in blocked["drift"]
+
+
+def test_a_statement_covers_one_change(repo):
+    """A statement a passing gate took is used up: the same test changed again
+    needs a statement of its own."""
+    _adopt(repo, exclude=["scripts/**"])
+    _edit(repo, "tests/test_model.py", "('_x',)", "('_x', 'name')")
+    _state(repo, "src.pkg", ["tests/test_model.py::_visible"], "name is left out")
+    assert not _gate(repo)["blocked"]
+    _edit(repo, "tests/test_model.py", "('_x', 'name')", "('_x', 'name', 'more')")
+    again = _gate(repo)
+    assert again["blocked"] and "changed again" in again["drift"]
+    _state(repo, "src.pkg", ["tests/test_model.py::_visible"], "more is left out too")
+    assert not _gate(repo)["blocked"]
+
+
+def test_a_name_may_carry_a_wildcard_and_a_file_may_not(repo):
+    _adopt(repo, exclude=["scripts/**"])
+    _edit(repo, "tests/test_model.py", "label() == 'a'", "label() != 'b'")
+    _state(repo, "src.pkg", ["tests/*::test_label"])
+    loose = _gate(repo)
+    assert loose["blocked"] and "does not name a test file exactly" in loose["drift"]
+    assert "::test_label" in loose["drift"]
+    _state(repo, "src.pkg", ["tests/test_model.py::test_*"])
+    still = _gate(repo)            # the malformed entry stays an error until it goes
+    assert still["blocked"] and "that no revision names" not in still["drift"]
+
+
+def test_a_statement_needs_a_reason(repo):
+    _adopt(repo, exclude=["scripts/**"])
+    _edit(repo, "tests/test_model.py", "label() == 'a'", "label() != 'b'")
+    _state(repo, "src.pkg", "tests/test_model.py::test_label", because="")
+    blocked = _gate(repo)
+    assert blocked["blocked"] and "gives no `because`" in blocked["drift"]
+
+
+def test_a_constant_a_test_reads_is_held_too(repo):
+    """What a comparison leaves out can sit in a constant: no function changes
+    when it is loosened there."""
+    _write(repo, "tests/test_const.py",
+           "from pkg.core.model import Item\n\nSKIPPED = ('_x',)\n\n\n"
+           "def test_c():\n    assert not [k for k in vars(Item('a')) if k in SKIPPED]\n")
+    _adopt(repo, exclude=["scripts/**"])
+    _edit(repo, "tests/test_const.py", "('_x',)", "('_x', 'name')")
+    blocked = _gate(repo)
+    assert blocked["blocked"] and "tests/test_const.py::<module>" in blocked["drift"]
+
+
+def test_stating_a_test_change_is_a_hard_change(repo):
+    """A statement that moves the yardstick is HARD by its own rule, whoever
+    depends on the node; taking a used one out again is not."""
+    from engine import changeset
+    _adopt(repo, exclude=["scripts/**"])
+    before = parser.load_nodes(repo)
+    _state(repo, "src.pkg.util", ["tests/test_model.py::test_label"], "why")
+    after = parser.load_nodes(repo)
+    change = changeset.classify(before, "src.pkg.util", after["src.pkg.util"])
+    assert change["gate"] == "HARD"
+    assert any("baseline test change(s) stated" in why for _, why in change["reasons"])
+    assert change["diff"]["baseline_changes"]["gate"] == "HARD"
+    back = changeset.classify(after, "src.pkg.util", before["src.pkg.util"])
+    assert back["gate"] != "HARD"            # an entry that goes is tidying
 
 
 def test_a_removed_test_blocks(repo):

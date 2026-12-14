@@ -108,7 +108,7 @@ You can use each skill when you need it.
 | Skill | Use it to… |
 |---|---|
 | `/sge:goal` | Turn a wish into a goal that can be checked, and set a project up. |
-| `/sge:adopt` | Bring code that is already there under the engine, as it is: a part per source folder, today's tests as its contract. A change that edits an existing test must then say so in that part's contract. |
+| `/sge:adopt` | Bring code that is already there under the engine, as it is: a part per source folder, today's tests as its contract. A change that edits an existing test must then name that test in the part's contract, with the reason. |
 | `/sge:run` | Build toward the goal, in rounds. `/sge:run 3` limits the rounds; `/sge:run reviewer=opus` names a model for a helper. |
 | `/sge:decide` | See what waits for your decision, and answer it. |
 | `/sge:extend` | Add to a goal that is met: the planner proposes, you pick. |

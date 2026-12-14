@@ -508,8 +508,9 @@ Built     classify: the gate a proposed SPEC.md falls under, with every reason.
             against the old contract.
           next: what to re-code, in order -- the node, then whoever uses it,
             what a node uses first (changeset.affected) -- then the whole
-            build. `cli.py code ROOT ID --affected` names that order; each
-            `code` is a piece of work for C, then `test` and `gate`.
+            build. `cli.py code ROOT ID --affected` names that order; they
+            are coded as one slice (one `code` call, one coder), then
+            `test` and `gate`.
           diff: what changed, entry by entry (- before, + after), for every
             contract key and the SOFT and AUTO fields, each part under its
             own gate, HARD first -- the change takes the highest. Design and

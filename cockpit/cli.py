@@ -13,6 +13,9 @@ git pre-commit hook can refuse a commit that drifts spec from code.
   uv run python cli.py prepare  [ROOT]      # H' briefs each pending HARD change
   uv run python cli.py decide   [ROOT]      # delegation on: H' decides the HARD changes it may
   uv run python cli.py test     [ROOT]      # run the tests, record them as evidence
+  uv run python cli.py test     ROOT --command "CMD {report}" [--at DIR] [--report PATH]
+                                            # record the project's own test command
+  uv run python cli.py test     ROOT --baseline   # measure the test base (untouched tree)
   uv run python cli.py delegate ROOT [on|off] [--by NAME]  # the delegation: who decides HARD
   uv run python cli.py draft    ROOT ID --parent P --kind K --intent TEXT  # P drafts a node
   uv run python cli.py revise   ROOT ID --change TEXT                      # P revises a spec
@@ -298,6 +301,32 @@ def _targets(nodes: dict) -> set[str]:
     return set(nodes) | {decisions.ARCHITECTURE}
 
 
+def _no_node(root: str, nid: str, hint: str = "") -> int:
+    """`nid` is not in the graph. When a SPEC.md does not parse, that is the
+    likely reason, and it is said: a node whose frontmatter broke vanishes from
+    the graph, and "create it with `draft`" sent a run to rebuild a node that
+    was only one unquoted colon away."""
+    bad = parser.invalid_specs(root)
+    if bad:
+        print(f"error: no node {nid!r} -- {len(bad)} SPEC.md file(s) do not parse, and "
+              "a node whose SPEC.md does not parse is not in the graph:", file=sys.stderr)
+        for rel, msg in bad:
+            print(f"  {rel}: {msg}", file=sys.stderr)
+        print("Repair the frontmatter so it is valid YAML (a list item that holds ': ' "
+              "must be quoted); then run this again.", file=sys.stderr)
+    else:
+        print(f"error: no node {nid!r}{hint}", file=sys.stderr)
+    return 2
+
+
+def _lean(nodes: dict, nid: str, root: str):
+    """A node's contract as a planner's brief shows it for context: a long run
+    of plain `file::name` entries is counted, not copied (context.lean_contract)."""
+    from engine import context
+    return context.lean_contract(nodes[nid].get("contract"),
+                                 context._spec_rel(nodes[nid], root))
+
+
 def _h_prime():
     """The reviewer (H') -- prepare, decide, check and round."""
     from agent import reviewer
@@ -354,7 +383,7 @@ def cmd_draft(root: str, nid: str, parent: str, kind: str, intent: str) -> int:
     # ancestor contracts" -- given nothing, it guessed them (and C had to
     # correct svc/src/stats/** to svc/src/svc/stats/**).
     from engine import graph
-    spine = {a: nodes[a].get("contract") for a in graph.spine(nodes, parent)}
+    spine = {a: _lean(nodes, a, root) for a in graph.spine(nodes, parent)}
     try:
         text = planner.draft_spec(intent, nid, parent, kind, spine,
                                   architecture=parser.load_architecture(root),
@@ -374,14 +403,13 @@ def cmd_revise(root: str, nid: str, change: str) -> int:
     request does not touch (status, code globs, waivers, requests)."""
     nodes = _load(root)
     if nid not in nodes:
-        print(f"error: no node {nid!r} -- create it with `draft`", file=sys.stderr)
-        return 2
+        return _no_node(root, nid, " -- create it with `draft`")
     from agent import brief as llm, planner
     from engine import graph, nodes as nodeops
     path = Path(nodes[nid]["_path"])
     # the same view the draft had, plus who relies on this node: growing an
     # existing node is where additive-or-breaking is decided
-    spine = {a: nodes[a].get("contract") for a in graph.spine(nodes, nid)[:-1]}
+    spine = {a: _lean(nodes, a, root) for a in graph.spine(nodes, nid)[:-1]}
     try:
         text, note = planner.revise_spec(path.read_text(encoding="utf-8"), change,
                                          architecture=parser.load_architecture(root),
@@ -402,13 +430,12 @@ def cmd_compact(root: str, nid: str, force: bool = False) -> int:
     is written and the lost names are said (--force writes all the same)."""
     nodes = _load(root)
     if nid not in nodes:
-        print(f"error: no node {nid!r}", file=sys.stderr)
-        return 2
+        return _no_node(root, nid)
     from agent import brief as llm, planner
     from engine import graph
     path = Path(nodes[nid]["_path"])
     current = path.read_text(encoding="utf-8")
-    spine = {a: nodes[a].get("contract") for a in graph.spine(nodes, nid)[:-1]}
+    spine = {a: _lean(nodes, a, root) for a in graph.spine(nodes, nid)[:-1]}
     try:
         text, note = planner.compact_spec(current, parser.load_architecture(root),
                                           spine=spine)
@@ -442,48 +469,81 @@ def cmd_intents(root: str, nid: str | None) -> int:
     return 0
 
 
-def cmd_code(root: str, nid: str, instruction: str | None) -> int:
-    """C implements one node from its context bundle (engine/context.py), in the
-    node's build root. C is a subagent: the first call writes its brief and stops
-    with ASK; the second, when C has written its report, records the work and
-    keeps the report in <root>/.sge/code/."""
+def cmd_code(root: str, nids: str | list[str], instruction: str | None) -> int:
+    """C implements one node -- or a SLICE, several nodes one growth step changes
+    together -- from one context bundle (engine/context.py), in the build root. C
+    is a subagent: the first call writes its brief and stops with ASK; the
+    second, when C has written its report, records the work and keeps the report
+    in <root>/.sge/code/. A slice is one coder: coded node by node, every coder
+    met the half-built state the next node was to finish and ran the whole suite
+    again."""
     import time
     from agent import brief, coder
     from engine import context, lifecycle
+    nids = [nids] if isinstance(nids, str) else list(dict.fromkeys(nids))
     nodes = _load(root)
-    if nid not in nodes:
-        print(f"error: no node {nid!r}", file=sys.stderr)
-        return 2
-    name = f"code-{nid}"
+    missing = [n for n in nids if n not in nodes]
+    if missing:
+        return _no_node(root, missing[0])
+    name = "code-" + "+".join(nids)
     bundle = "" if brief.answered("coder", name) else \
-        context.assemble(nodes, parser.load_architecture(root), nid, root)
+        context.assemble(nodes, parser.load_architecture(root), nids, root)
+    tests = "" if brief.answered("coder", name) else _slice_tests(nodes, root, nids)
     report = brief.ask_text("coder", name,
-                            coder.task(bundle, nid, nodes[nid], root, instruction),
+                            coder.task(bundle, nids, nodes, root, instruction, tests),
                             what=coder.REPORT)
-    log = Path(root) / ".sge" / "code" / f"{nid}-{time.strftime('%Y%m%dT%H%M%S')}.log"
+    log = Path(root) / ".sge" / "code" / f"{'+'.join(nids)}-{time.strftime('%Y%m%dT%H%M%S')}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     log.write_text(report, encoding="utf-8")
-    lifecycle.log_autonomy(root, {"actor": "C", "by": brief.label("coder"),
-                                  "action": "coded", "node": nid})
+    for nid in nids:
+        lifecycle.log_autonomy(root, {"actor": "C", "by": brief.label("coder"),
+                                      "action": "coded", "node": nid})
     print(report.rstrip())
     print(f"\nC finished; its report is in {log}")
     print("C's word is not the check: run `test` and `gate`.")
     return 0
 
 
+def _slice_tests(nodes: dict, root: str, nids: list[str]) -> str:
+    """The brief's section on the slice's tests: the test files that exercise its
+    nodes (engine/attribution) and the command to run them with. C runs these,
+    never the whole suite -- `test` runs that once, after C."""
+    import testrun
+    from agent import coder
+    from engine import attribution
+    try:
+        by_node = attribution.attribute(nodes, root)
+    except Exception:  # attribution is a refinement, never a blocker
+        by_node = {}
+    files = sorted({t for nid in nids for t in by_node.get(nid, ())})
+    rel = []
+    for t in files:
+        try:
+            rel.append(Path(t).resolve().relative_to(Path(root).resolve()).as_posix())
+        except ValueError:
+            rel.append(str(t))
+    command = None
+    for nid in nids:
+        cmd = testrun.test_command(coder.build_root_for_node(nodes[nid], root), root)
+        if cmd:
+            command = " ".join(cmd)
+            break
+    return coder.tests_section(rel, command)
+
+
 def cmd_code_affected(root: str, nid: str) -> int:
     """The node and whoever uses it -- its consumers by depends_on and the
     ancestors whose code imports it -- in the order to code them: what a node
-    uses first (changeset.affected). It codes nothing itself: each `code` is a
-    piece of work for C, and the intent author starts them one after the other."""
+    uses first (changeset.affected). It codes nothing itself: the intent author
+    has them coded as one slice -- one `code` with all of them, one coder."""
     from engine import changeset
     nodes = _load(root)
     if nid not in nodes:
-        print(f"error: no node {nid!r}", file=sys.stderr)
-        return 2
+        return _no_node(root, nid)
     order = changeset.affected(nodes, root, nid)
     print("affected, in order: " + ", ".join(order))
-    print("`code` each of them in this order, then `test` and `gate`.")
+    print("code them as one slice -- `code ROOT " + " ".join(order) + "` -- then `test` "
+          "and `gate`.")
     return 0
 
 
@@ -512,32 +572,157 @@ def cmd_decide(root: str) -> int:
     return 0
 
 
-def cmd_test(root: str) -> int:
+def _test_setup(root: str, command: str | None, at: str, limit: int | None,
+                report: str | None) -> int:
+    """`test --command` / `--report`: record how the project runs its suite and
+    where the run leaves its report. Runs nothing."""
+    import testrun
+    from engine import intents, testbase
+    where = (Path(root) / at).resolve()
+    if not where.is_dir():
+        print(f"error: no directory {where}", file=sys.stderr)
+        return 2
+    if testbase.load(root) is not None and intents.author() != "H":
+        print("error: a test base was measured with the recorded command "
+              f"({testbase.path(root)}). The command and the base belong together: "
+              "replacing either is H's.", file=sys.stderr)
+        return 2
+    try:
+        if command is not None:
+            key = testrun.record_command(root, where, command, limit)
+            if report is None:
+                testrun.forget_report(root, where)   # the old place was the old command's
+        else:
+            key = testrun.key(where, root)
+        if report is not None:
+            testrun.record_report(root, where, report)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if command is not None:
+        print(f"recorded: `test` runs `{command.strip()}` at {key}"
+              + (f", for at most {limit} s" if limit else "")
+              + f" ({testrun.CONFIG})")
+    if report is not None:
+        print(f"recorded: the run's report is read from {report.strip()} at {key}")
+    _, pattern, _ = testrun.with_report(where, root)
+    if pattern is None:
+        print("note: this command names no report, so a run can only be read from its "
+              "exit code and no base can be measured. Have it write a JUnit XML report: "
+              f"put `{testrun.REPORT_SLOT}` where the file name goes "
+              f"(pytest: `--junitxml={testrun.REPORT_SLOT}`), or name the place with "
+              "`--report PATH`.")
+    return 0
+
+
+def cmd_test(root: str, command: str | None = None, at: str = ".",
+             limit: int | None = None, report: str | None = None,
+             baseline: bool = False, by: str | None = None) -> int:
     """Run the project's tests at every build root and record them as evidence
     (what the cockpit's Run Tests does). This is what `migrated` is checked
-    against, and what `verified` needs -- headless, nothing else records it."""
-    import subprocess
+    against, and what `verified` needs -- headless, nothing else records it.
+
+    With --command (and --report) it runs nothing: it records the project's own
+    test command for the build root `at` (.sge/test.json), the way the project
+    runs its suite -- a manifest only says which tool -- and where the run
+    leaves its JUnit report.
+
+    A run streams its output and is stopped, and recorded as nothing, once it
+    outlasts the timeout. Where it writes a report it is read from the report,
+    test by test, against the test base (engine/testbase.py): green when the
+    tests of the base ran and only those fail that failed in the base. With
+    --baseline the run MEASURES that base, on the untouched tree."""
+    import time
     import testrun
+    from engine import intents, testbase, testreport
+    if command is not None or report is not None:
+        return _test_setup(root, command, at, limit, report)
     nodes = _load(root)
     roots = testrun.build_roots(nodes, root)
     if not roots:
         print("no build root with a recognised test command.")
         return 0
-    failed = False
+    actor = intents.author()
+    base = testbase.load(root)
+    state = ""
+    if baseline:
+        if base is not None and actor != "H":
+            print(f"error: a test base exists ({testbase.path(root)}). Measuring it "
+                  "again is H's: what fails in a new base is tolerated from then on.",
+                  file=sys.stderr)
+            return 2
+        changed = testbase.tree_changes(root)
+        if changed and actor != "H":
+            shown = ", ".join(changed[:5]) + (f" (+{len(changed) - 5} more)"
+                                              if len(changed) > 5 else "")
+            print("error: the tree is not the adopted one any more -- changed: "
+                  f"{shown}. A base is measured before anything changes; on a changed "
+                  "tree it is H's to measure.", file=sys.stderr)
+            return 2
+        state = ("the adopted tree" if changed == [] else
+                 "a tree the engine could not compare" if changed is None else
+                 "a changed tree, on H's word")
+        without = [str(r) for r in roots if testrun.with_report(r, root)[1] is None]
+        if without:
+            print(f"error: no report to measure from at {', '.join(without)}. Record a "
+                  f"command that writes one: `test ROOT --command \"... "
+                  f"{testrun.REPORT_SLOT} ...\"`, or its place with `--report`.",
+                  file=sys.stderr)
+            return 2
+    limit = limit or testrun.timeout(root)
+    failed = stopped = False
+    measured: dict[str, dict] = {}
     for build_root in roots:
-        cmd = testrun.test_command(build_root)
-        started = testrun.now()
-        run = subprocess.run(cmd, cwd=str(build_root), capture_output=True, text=True,
-                             env=testrun.project_env())
-        passed = run.returncode == 0
+        cmd, pattern, own = testrun.with_report(build_root, root)
+        key = testrun.key(build_root, root)
+        shown = " ".join(testrun.test_command(build_root, root))
+        if testrun.recorded_command(build_root, root) is None:
+            print(f"(no recorded test command for {build_root}: running the manifest's "
+                  f"default. If the project runs its suite another way -- in parallel, "
+                  f"without coverage -- record that once: `test ROOT --command \"...\"`)")
+        testrun.clear_report(pattern, own)
+        print(f"running `{shown}` in {build_root} (stopped after {limit} s)", flush=True)
+        started, since = testrun.now(), time.time()
+        code, tail = testrun.run_bounded(cmd, build_root, limit)
+        if code is None:
+            stopped = True
+            print(f"TIMEOUT  {build_root}  ({shown}): stopped after {limit} s; "
+                  "nothing recorded. Record a faster command (`test ROOT --command`) "
+                  "or a longer limit (`--timeout`).")
+            continue
+        results = testrun.read_report(pattern, own, since)
+        detail: list[str] = []
+        if baseline:
+            passed = bool(results)
+            if passed:
+                measured[key] = testbase.root_record(shown, results,
+                                                     testbase.files(root, build_root))
+                count = {st: sum(1 for v in results.values() if v == st)
+                         for st in (testreport.PASS, testreport.FAIL, testreport.SKIP)}
+                tail = (f"{len(results)} test(s) measured -- {count['pass']} pass, "
+                        f"{count['fail']} fail, {count['skip']} skipped")
+                red = sorted(t for t, v in results.items() if v == testreport.FAIL)
+                if red:
+                    detail = [f"      {len(red)} fail on this tree and are tolerated "
+                              "from now on:"] + [f"        {t}" for t in red[:testbase.CAP]]
+            else:
+                tail = "the run wrote no report: nothing measured"
+        else:
+            passed, summary, detail = testrun.verdict(root, build_root, code, results, shown)
+            tail = summary or tail
         failed |= not passed
-        covered = testrun.record(nodes, root, build_root, passed, " ".join(cmd), started)
-        # the runner's summary is the last line of STDOUT; stderr carries the
-        # build tool's chatter ("Installed 6 packages")
-        tail = (run.stdout.strip().splitlines() or run.stderr.strip().splitlines() or [""])[-1]
-        print(f"{'PASS' if passed else 'FAIL'}  {build_root}  ({' '.join(cmd)}): {tail}")
+        covered = testrun.record(nodes, root, build_root, passed, shown, started)
+        label = "BASE" if baseline and passed else "PASS" if passed else "FAIL"
+        print(f"{label}  {build_root}  ({shown}): {tail}")
+        for line in detail:
+            print(line)
         print(f"      evidence recorded for: {', '.join(covered) or '(no node)'}")
-    return 1 if failed else 0
+    if baseline and measured and not (failed or stopped):
+        mark = testbase.stamp(by or getpass.getuser(), state, root)
+        mark["actor"] = actor
+        testbase.save(root, {"version": 1, "measured": mark, "roots": measured})
+        print(f"test base written: {testbase.path(root)} (measured on {state})")
+    return 3 if stopped else (1 if failed else 0)
 
 
 def cmd_manuals(root: str) -> int:
@@ -851,6 +1036,14 @@ def cmd_adopt(root: str, system_id: str | None, exclude: list[str], dry_run: boo
             print(f"  {line}")
     except (FileNotFoundError, ValueError) as exc:
         print(f"the manuals could not be rendered: {exc}", file=sys.stderr)
+    import testrun
+    for build_root in testrun.build_roots(_load(root), root):
+        if testrun.recorded_command(build_root, root) is None:
+            print(f"tests at {build_root}: `{' '.join(testrun.test_command(build_root))}`, "
+                  "the manifest's default -- record how the project runs its suite: "
+                  "`test ROOT --command \"...\"`")
+    print("test base: not measured -- `test ROOT --baseline` runs the suite once, now "
+          "that nothing has changed, and keeps which tests there are and which fail")
     result = gate.run(_load(root), root)
     print(f"gate: {'BLOCK' if result['blocked'] else 'PASS'}"
           + ("  (run `gate` for the report)" if result["blocked"] else ""))
@@ -1045,9 +1238,22 @@ def _main(argv: list[str] | None = None) -> int:
     sp.add_argument("--by", help="who rejects (default: the login name)")
     sp = sub.add_parser("prepare")
     sp.add_argument("root", nargs="?", default=".")
-    for name in ("decide", "test"):
-        sp = sub.add_parser(name)
-        sp.add_argument("root", nargs="?", default=".")
+    sp = sub.add_parser("decide")
+    sp.add_argument("root", nargs="?", default=".")
+    sp = sub.add_parser("test")
+    sp.add_argument("root", nargs="?", default=".")
+    sp.add_argument("--command", help="record the project's own test command "
+                    "(runs nothing); one command, no shell")
+    sp.add_argument("--at", default=".", help="with --command: the build root it is "
+                    "for, relative to ROOT (default: ROOT)")
+    sp.add_argument("--timeout", type=int, help="seconds a run may take (with "
+                    "--command: recorded)")
+    sp.add_argument("--report", help="record where the command leaves its JUnit XML "
+                    "report: a path or glob, relative to the build root (runs nothing)")
+    sp.add_argument("--baseline", action="store_true",
+                    help="measure the test base: run the suite on the untouched tree "
+                    "and keep which tests there are and which fail")
+    sp.add_argument("--by", help="with --baseline: who measures (default: the login name)")
     sp = sub.add_parser("draft")
     sp.add_argument("root")
     sp.add_argument("id")
@@ -1063,7 +1269,8 @@ def _main(argv: list[str] | None = None) -> int:
     sp.add_argument("id", nargs="?")
     sp = sub.add_parser("code")
     sp.add_argument("root")
-    sp.add_argument("id")
+    sp.add_argument("id", nargs="+",
+                    help="the node -- or every node of a slice: one coder builds them together")
     sp.add_argument("--instruction", help="a note for C beyond the spec")
     sp.add_argument("--affected", action="store_true",
                     help="the node AND whoever uses it: the order to code them in "
@@ -1130,7 +1337,8 @@ def _main(argv: list[str] | None = None) -> int:
     if args.cmd == "decide":
         return cmd_decide(args.root)
     if args.cmd == "test":
-        return cmd_test(args.root)
+        return cmd_test(args.root, args.command, args.at, args.timeout, args.report,
+                        args.baseline, args.by)
     if args.cmd == "delegate":
         return cmd_delegate(args.root, args.state, args.by)
     if args.cmd == "draft":
@@ -1139,7 +1347,10 @@ def _main(argv: list[str] | None = None) -> int:
         return cmd_revise(args.root, args.id, args.change)
     if args.cmd == "code":
         if args.affected:
-            return cmd_code_affected(args.root, args.id)
+            if len(args.id) != 1:
+                print("error: --affected takes one node", file=sys.stderr)
+                return 2
+            return cmd_code_affected(args.root, args.id[0])
         return cmd_code(args.root, args.id, args.instruction)
     if args.cmd == "intents":
         return cmd_intents(args.root, args.id)

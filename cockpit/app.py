@@ -1891,7 +1891,7 @@ class Cockpit(tk.Tk):
         nid = self._target()
         node = self.nodes.get(nid) or {"_dir": self.root_dir}
         try:
-            proc, root, cmd = testrun.run_tests(node, self.root_dir)
+            proc, root, cmd, finish = testrun.run_tests(node, self.root_dir)
         except ValueError as exc:
             self._set(self.guidance, f"Run tests: {exc}")
             return
@@ -1899,27 +1899,29 @@ class Cockpit(tk.Tk):
             self._set(self.guidance, f"Run tests could not launch ({exc}). Is the tool on PATH?")
             return
         win = tk.Toplevel(self)
-        win.title(f"Tests: {' '.join(cmd)}   (cwd: {root})")
+        win.title(f"Tests: {cmd}   (cwd: {root})")
         win.geometry("960x640")
         out = ScrolledText(win, font=MONO, wrap="none")
         out.pack(fill="both", expand=True)
         ttk.Button(win, text="Close", command=win.destroy).pack(anchor="e", padx=4, pady=4)
-        out.insert("end", f"$ {' '.join(cmd)}   (cwd: {root})\n\n")
+        out.insert("end", f"$ {cmd}   (cwd: {root})\n\n")
         # nodes covered by this run = all whose build root is the one we test in;
         # the verdict is recorded as their test evidence (backs status 'verified').
         started = testrun.now()   # a file changed during the run was not tested
-        self._set(self.guidance, f"Running tests: {' '.join(cmd)} ...")
+        self._set(self.guidance, f"Running tests: {cmd} ...")
         threading.Thread(target=self._tests_thread,
-                         args=(proc, out, started, " ".join(cmd), str(root)), daemon=True).start()
+                         args=(proc, out, started, cmd, str(root), finish), daemon=True).start()
 
     def _tests_thread(self, proc, out: ScrolledText, started: str,
-                      cmd: str, root: str) -> None:
+                      cmd: str, root: str, finish) -> None:
         for line in proc.stdout:  # type: ignore[union-attr]
             self.after(0, self._append_out, out, line)
         proc.wait()
-        passed = proc.returncode == 0
+        # the same judgement as `cli.py test`: against the test base, where there is one
+        passed, summary, detail = finish(proc.returncode)
         verdict = "PASS" if passed else f"FAIL (exit {proc.returncode})"
-        self.after(0, self._append_out, out, f"\n===== tests {verdict} =====\n")
+        self.after(0, self._append_out, out, "\n".join(
+            [f"\n===== tests {verdict} =====", *([summary] if summary else []), *detail, ""]))
         self.after(0, self._record_test_evidence, started, passed, cmd, root)
 
     def _record_test_evidence(self, started: str, passed: bool,

@@ -142,11 +142,22 @@ contract is a BASELINE (`.sge/adoption.json`): its test functions as they were,
 and the names other nodes use of it. One rule follows, and the gate enforces it:
 
 **What the baseline holds does not change silently.** If your change edits or
-removes an existing test (a test helper or fixture counts), or breaks a name
-another node uses, revise the `contract` of the node concerned IN THE SAME
-CHANGE: say what behaviour changes and why. The gate names the node. Do not
-loosen a test to make new code pass and leave the contract as it was. Adding
-tests, names and optional parameters needs nothing.
+removes an existing test (a test helper, a fixture or a constant a test reads
+counts), the `contract` of the node concerned NAMES that test IN THE SAME
+CHANGE: an entry of `contract.baseline_changes` with `tests` (the keys the gate
+prints) and `because` (what the test held, and why that no longer applies).
+That the contract was revised for another reason frees no test. A statement
+covers one change and is a HARD change itself. If your change breaks a name
+another node uses, revise the `contract` of its node and say what changes. Do
+not loosen a test to make new code pass: a test that compares less while the
+contract still promises what it checked is not a test change to state, it is
+code that does not meet its contract. Adding tests, names and optional
+parameters needs nothing.
+
+**A test run is judged by what ran.** `test` reads a run from its report and
+holds it against the test base (`.sge/testbase.json`): the tests the project
+had must run, and only those may fail that failed before anything changed. A
+test left out of the command, skipped or deselected counts as not run.
 
 The project was there before the method. What it asks of a change still
 holds -- its own instructions to agents, its documentation, its own

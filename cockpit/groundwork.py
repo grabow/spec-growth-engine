@@ -395,7 +395,7 @@ def _values(root: Path) -> dict:
     directory = Path(node.get("_dir") or (root / path))
     key = _archetype(directory)
     label = dict(layouts.labels()).get(key, "freeform")
-    command = testrun.test_command(testrun.build_root_for_node(node, str(root))) if node else None
+    command = testrun.test_command(testrun.build_root_for_node(node, str(root)), root) if node else None
     lines = layouts.template(key)
     code_dir = next((ln for ln in lines if ln.startswith("Code layout")), "")
     test_dir = next((ln for ln in lines if ln.startswith("A component owns its own tests")), "")
@@ -429,11 +429,11 @@ def _adopted_values(root: Path, nodes: dict) -> dict:
     manifest at the project root says -- or, without one there, from the first
     build root that has a test command."""
     import testrun
-    command = testrun.test_command(root)
+    command = testrun.test_command(root, root)
     where = ""
     if command is None:
         for build_root in testrun.build_roots(nodes, str(root)):
-            command, where = testrun.test_command(build_root), str(build_root)
+            command, where = testrun.test_command(build_root, root), str(build_root)
             break
     if command and where and Path(where).resolve() != root.resolve():
         test_cmd = f"cd {Path(where).resolve().relative_to(root.resolve())} && {' '.join(command)}"

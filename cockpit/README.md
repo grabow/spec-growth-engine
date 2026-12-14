@@ -234,6 +234,8 @@ uv run python cli.py validate [ROOT]     # spec-side structure (intent graph)
 uv run python cli.py drift    [ROOT]     # code drift (evidence vs depends_on)
 uv run python cli.py gate     [ROOT]     # validate + drift = the commit gate
 uv run python cli.py test     [ROOT]     # run the tests, record them as evidence
+uv run python cli.py test     ROOT --command "CMD" [--at DIR] [--timeout S] [--report PATH]  # record the project's own test command
+uv run python cli.py test     ROOT --baseline [--by NAME]            # measure the test base on the untouched tree
 uv run python cli.py pending  [ROOT]     # H's inbox, as the Requests window lists it
 uv run python cli.py accept   ROOT ID... | --all [--by NAME]         # H accepts
 uv run python cli.py reject   ROOT ID... --reason TEXT [--by NAME]  # H rejects
@@ -439,9 +441,20 @@ that holds source files (directories that import each other become one node),
 `depends_on` from the imports, and a baseline -- today's test functions and the
 names nodes use of each other -- to `.sge/adoption.json`. No model is asked and
 no contract is invented. From then on the gate blocks a change to a baseline
-test, or a break of a used name, unless the contract of the node concerned is
-revised in the same change. See CONCEPT §7b for what that does and does not
-claim.
+test unless the contract of the node concerned NAMES it in the same change
+(`contract.baseline_changes`: `tests`, `because` -- a revision made for another
+reason frees no test, and a statement covers one change), and a break of a used
+name unless that contract is revised. See CONCEPT §7b for what that does and
+does not claim.
+
+`test --baseline` measures the **test base** on the untouched tree
+(`.sge/testbase.json`): every test of a full run and how it ended. From then on
+`test` reads a run from its JUnit report (`{report}` in the recorded command,
+or `--report PATH`) and holds it against the base: green when the tests of the
+base ran and only those fail that failed in the base. A test the command leaves
+out is a test that did not run; a test red before the work began need not be
+taken out. A green run moves the base on. The agent measures the base once, on
+the adopted tree; replacing it or the command afterwards is H's.
 
 `adopt` also leaves the project ready for a run: it renders the manuals and
 writes an empty `GOAL.md` (an existing one is kept). A project that has an
@@ -588,15 +601,17 @@ cockpit or an editor. They are the same steps.
    why, who uses this node -- the nodes that `depends_on` it, and a parent
    component whose code imports it -- which of them mention a removed operation,
    and which evidence was recorded against the old contract. Its last line says
-   what to re-code, in order (`code ID --affected` prints that order).
+   what to re-code, in order (`code ID --affected` prints that order, as one
+   `code` call for the slice).
 3. **Build context** (cockpit, optional) - a read-only preview of the scoped
    bundle C gets: ARCHITECTURE.md (global invariants) + ancestor contracts
    (short) + target spec (full) + own code + dependency contracts (one hop). To
    change what C gets, change the spec (or ARCHITECTURE.md) -- an edit of the
    bundle would be recorded nowhere, and the gate would measure against
    something else.
-4. **Code.** `code ID [--instruction TEXT]` has C implement the node within
-   that bundle, in the node's build root, and report. C's word is not the
+4. **Code.** `code ID [ID ...] [--instruction TEXT]` has C implement the node
+   within that bundle, in the node's build root, and report. Several ids are a
+   slice: one coder and one bundle for every node a growth step changes. C's word is not the
    check: `test` and `gate` are.
 5. **Validate** - spec-side structural check (intent graph). Does NOT run tests.
 6. **Drift (code)** - code-side check: source imports vs declared `depends_on`.

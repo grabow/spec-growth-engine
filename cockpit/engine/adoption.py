@@ -7,8 +7,11 @@ records what the code DOES today, mechanically, and makes one promise about
 the future:
 
     What the baseline holds does not change silently. Whoever changes a
-    baseline test, or breaks a name another node uses, revises the contract of
-    the node concerned IN THE SAME CHANGE -- or the gate blocks.
+    baseline test NAMES it, with its reason, in the contract of the node
+    concerned (`contract.baseline_changes`); whoever breaks a name another
+    node uses revises that node's contract -- IN THE SAME CHANGE, or the gate
+    blocks. A revision made for another reason frees no test: a task that
+    revises the contract anyway would free every test of the node.
 
 The intent/evidence independence the gate needs then exists where it matters:
 between the baseline at the moment of adoption and every change after it.
@@ -26,8 +29,12 @@ between the baseline at the moment of adoption and every change after it.
 The baseline (<root>/.sge/adoption.json) holds, for nodes that carry `adopted`:
 
   tests     a fingerprint per function of every test file (helpers and fixtures
-            too: a loosened helper loosens every test that uses it); a whole-
-            file fingerprint where the language is not parsed (all but Python)
+            too: a loosened helper loosens every test that uses it) and one
+            for its module level (constants, the values a test is parametrized
+            with); a whole-file fingerprint where the language is not parsed
+            (all but Python)
+  stated    the statements of `contract.baseline_changes` a passing gate has
+            taken: each covers one change
   surface   the shape of every name another node imports from this one (its
             signature for a function, its public methods for a class). Broken
             means: a call that worked no longer does. A new optional parameter
@@ -391,6 +398,32 @@ def _body_dump(fn: ast.AST) -> str:
 
 
 _FUNC = (ast.FunctionDef, ast.AsyncFunctionDef)
+# The entry for what a test file holds OUTSIDE its functions: constants, the
+# values a test is parametrized with, a module-wide marker. A list of fields a
+# comparison leaves out is a constant; loosened there, no function changes.
+MODULE = "<module>"
+
+
+def _module_dump(tree: ast.Module) -> str:
+    """A module's code outside its functions and methods, imports and docstrings
+    left out: its assignments and statements, and those of its classes."""
+    def outside(body: list) -> list[str]:
+        out = []
+        for n in body:
+            if isinstance(n, _FUNC) or isinstance(n, (ast.Import, ast.ImportFrom)):
+                continue
+            if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant) \
+                    and isinstance(n.value.value, str):
+                continue
+            if isinstance(n, ast.ClassDef):
+                head = type(n)(**{f: getattr(n, f) for f in n._fields if f != "body"},
+                               body=[])
+                out.append(ast.dump(head, annotate_fields=False, include_attributes=False))
+                out += outside(n.body)
+            else:
+                out.append(ast.dump(n, annotate_fields=False, include_attributes=False))
+        return out
+    return "\n".join(outside(tree.body))
 
 
 # One parse per file and state: a gate reads the baseline's files several times
@@ -423,6 +456,7 @@ def _facts(path: str | Path) -> dict | None:
                 for m in n.body:
                     if isinstance(m, _FUNC):
                         funcs[f"{n.name}.{m.name}"] = _hash(_body_dump(m))
+        funcs[MODULE] = _hash(_module_dump(tree))
         imports = []
         for n in ast.walk(tree):
             if isinstance(n, ast.Import):
@@ -433,6 +467,12 @@ def _facts(path: str | Path) -> dict | None:
         facts = {"names": _py_names(tree), "funcs": funcs, "imports": imports}
     _FACTS[key] = (stamp, facts)
     return facts
+
+
+def test_entries(path: Path, rel: str) -> dict[str, str]:
+    """The fingerprints of one test file, as the baseline keeps them: per
+    function and for the module level (Python), else one for the file."""
+    return _test_entries(path, rel)
 
 
 def _test_entries(path: Path, rel: str) -> dict[str, str]:
@@ -600,8 +640,61 @@ def _surface(files: list[str], owners: dict[str, str], root: Path
     return out
 
 
+# -------------------------------------------- a changed test, named and reasoned ---
+_WILD = set("*?[")
+
+
+def stated(node: dict) -> tuple[list[dict], list[str]]:
+    """The baseline test changes a node's contract states
+    (`contract.baseline_changes`): ([{tests, because, hash}], what is wrong with
+    the entries that say nothing usable). An entry names tests by their baseline
+    key -- `tests/test_a.py::test_x`, `tests/test_a.py::Class.test_y`,
+    `tests/test_a.py::<module>`, a whole file where files are held whole -- and
+    may use a wildcard in the NAME (`tests/test_a.py::test_parse_*`), never in
+    the file: "every test" is not a statement."""
+    contract = node.get("contract")
+    raw = contract.get(changeset.BASELINE_CHANGES) if isinstance(contract, dict) else None
+    if raw is None:
+        return [], []
+    entries, wrong = [], []
+    for i, item in enumerate(raw if isinstance(raw, list) else [raw], 1):
+        if not isinstance(item, dict):
+            wrong.append(f"entry {i} is not `tests:` and `because:`")
+            continue
+        tests = item.get("tests")
+        tests = [tests] if isinstance(tests, str) else tests
+        because = " ".join(str(item.get("because") or "").split())
+        if not isinstance(tests, list) or not tests or not all(
+                isinstance(t, str) and t.strip() for t in tests):
+            wrong.append(f"entry {i} names no test")
+            continue
+        tests = sorted({t.strip() for t in tests})
+        loose = [t for t in tests if _WILD & set(t.partition("::")[0])]
+        if loose:
+            wrong.append(f"entry {i} does not name a test file exactly: {', '.join(loose)}")
+            continue
+        if not because:
+            wrong.append(f"entry {i} gives no `because`")
+            continue
+        entries.append({"tests": tests, "because": because,
+                        "hash": _hash(json.dumps([tests, because]))})
+    return entries, wrong
+
+
+def _names(entry: dict, key: str) -> bool:
+    import fnmatch
+    for pattern in entry["tests"]:
+        file, sep, name = pattern.partition("::")
+        k_file, _, k_name = key.partition("::")
+        if file != k_file:
+            continue
+        if not sep or fnmatch.fnmatchcase(k_name, name):
+            return True
+    return False
+
+
 def snapshot(nodes: dict[str, dict], root: str | Path) -> dict:
-    """The baseline of the tree as it is: {contracts, tests, surface}."""
+    """The baseline of the tree as it is: {contracts, tests, surface, stated}."""
     root = Path(root).resolve()
     ev = evidence.build_evidence(nodes, root)
     owners = {f: next(iter(ns)) for f, ns in ev["owners"].items() if len(ns) == 1}
@@ -620,25 +713,51 @@ def snapshot(nodes: dict[str, dict], root: str | Path) -> dict:
         rel = Path(f).relative_to(root).as_posix()
         for key, digest in _test_entries(Path(f), rel).items():
             tests[key] = {"hash": digest, "pins": pins}
+    said = {nid: sorted(e["hash"] for e in stated(n)[0]) for nid, n in nodes.items()}
     return {"contracts": {nid: _contract_fp(n) for nid, n in nodes.items()},
             "tests": tests,
-            "surface": {nid: names for nid, names in _surface(files, owners, root).items()}}
+            "surface": {nid: names for nid, names in _surface(files, owners, root).items()},
+            # the statements a passing gate has taken: each covers ONE change
+            "stated": {nid: hashes for nid, hashes in said.items() if hashes}}
 
 
 # ----------------------------------------------------------------- the rule ---
-def _group(kind: str, keys: list[str], who: list[str]) -> str:
-    shown = ", ".join(keys[:_GROUP_CAP])
-    more = f" (+{len(keys) - _GROUP_CAP} more)" if len(keys) > _GROUP_CAP else ""
+def _whom(who: list[str]) -> tuple[str, str]:
     if len(who) == 1:
-        whom, where = who[0], "its contract"
-    else:
-        whom, where = "one of " + ", ".join(who), "that node's contract"
+        return who[0], "its contract"
+    return "one of " + ", ".join(who), "that node's contract"
+
+
+def _shown(keys: list[str]) -> str:
+    more = f" (+{len(keys) - _GROUP_CAP} more)" if len(keys) > _GROUP_CAP else ""
+    return ", ".join(keys[:_GROUP_CAP]) + more
+
+
+def _group(kind: str, keys: list[str], who: list[str]) -> str:
+    whom, where = _whom(who)
     return (f"baseline {kind} changed without a contract revision of {whom}: "
-            f"{shown}{more} -- say in {where} what changes, or restore it")
+            f"{_shown(keys)} -- say in {where} what changes, or restore it")
+
+
+def _unnamed(keys: list[str], who: list[str], used: bool) -> str:
+    whom, where = _whom(who)
+    field = f"`contract.{changeset.BASELINE_CHANGES}`"
+    if used:
+        return (f"baseline test(s) changed again, named only by a statement an earlier "
+                f"gate already took: {_shown(keys)} -- state THIS change in a new entry "
+                f"of {field} of {whom}, or restore it")
+    return (f"baseline test(s) changed that no revision names: {_shown(keys)} -- name "
+            f"each in {field} of {whom} (`tests`, and `because`: what the test held and "
+            f"why that no longer applies), or restore it")
 
 
 def check(nodes: dict[str, dict], root: str | Path) -> list[str]:
-    """HARD errors of the adoption rule; [] when the project is not adopted."""
+    """HARD errors of the adoption rule; [] when the project is not adopted.
+
+    A changed or removed baseline test passes only when a revision NAMES it: an
+    entry of `contract.baseline_changes` in one of the nodes it pins, that no
+    earlier gate has taken. That a contract was revised says nothing about its
+    tests -- a revision the task needs anyway would free every one of them."""
     try:
         base = load(root)
     except (OSError, json.JSONDecodeError) as exc:
@@ -650,16 +769,39 @@ def check(nodes: dict[str, dict], root: str | Path) -> list[str]:
     live = {nid for nid, n in nodes.items() if n.get("adopted")}
     revised = {nid for nid in set(base["contracts"]) | set(nodes)
                if cur["contracts"].get(nid) != base["contracts"].get(nid)}
-    by_pins: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    errors: list[str] = []
+    said: dict[str, list[dict]] = {}
+    for nid in sorted(live):
+        said[nid], wrong = stated(nodes[nid])
+        errors += [f"{nid}: contract.{changeset.BASELINE_CHANGES} -- {w}" for w in wrong]
+    taken = base.get("stated") or {}
+
+    def named(key: str, pins: list[str]) -> str:
+        """'new' when a fresh statement names the test, 'used' when only one a
+        gate already took does, '' when none does."""
+        found = ""
+        for nid in pins:
+            for entry in said.get(nid, ()):
+                if _names(entry, key):
+                    if entry["hash"] not in taken.get(nid, ()):
+                        return "new"
+                    found = "used"
+        return found
+
+    by_pins: dict[tuple[tuple[str, ...], bool], list[str]] = defaultdict(list)
     for key, rec in sorted(base["tests"].items()):
         now = cur["tests"].get(key)
         if now and now["hash"] == rec["hash"]:
             continue
         pins = [p for p in rec["pins"] if p in live]
-        if not pins or any(p in revised for p in rec["pins"]):
+        if not pins:
             continue
-        by_pins[tuple(pins)].append(key + ("" if now else " (removed)"))
-    errors = [_group("test(s)", keys, list(pins)) for pins, keys in sorted(by_pins.items())]
+        how = named(key, pins)
+        if how == "new":
+            continue
+        by_pins[(tuple(pins), how == "used")].append(key + ("" if now else " (removed)"))
+    errors += [_unnamed(keys, list(pins), used)
+               for (pins, used), keys in sorted(by_pins.items())]
     for nid, names in sorted(base["surface"].items()):
         if nid not in live or nid in revised:
             continue

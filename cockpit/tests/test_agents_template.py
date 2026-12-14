@@ -194,7 +194,7 @@ def test_the_orchestrator_manual_forbids_writing_and_names_every_command():
     "decompose as far as you KNOW",           # known now, guessed later
     "Drafting early is not the failure",      # the line is guessed vs known
     "GOVERNANCE.md` §10.1",                   # a child only when it earns it
-    "Implement bottom-up",                    # providers before consumers
+    "Implement the slice in one go",          # one coder, providers first
     "frontier-stub",                          # no quiet fakes
     "Growth is yours",                        # I decides; P formalizes
 ])
@@ -307,3 +307,22 @@ def test_given_covers_the_spec_and_not_the_node_s_code():
     assert "A given SPEC.md does not make that node's CODE given" in manual
     assert "The list names specs, not directories" in manual
     assert 'code <container> --instruction' in manual
+
+
+def test_the_orchestrator_waits_for_a_role():
+    """A headless run started the coder in the background and ended its
+    turn; headless, that ended the session and the coder was stopped."""
+    text = ORCH_TEMPLATE.read_text(encoding="utf-8")
+    assert "Wait for it." in text and "Never\n   end your turn while a role is still working" in text
+
+
+def test_the_manuals_say_how_a_test_change_is_named_and_a_run_is_judged():
+    """Two things a run did to get green: it loosened a test helper under a
+    contract revision the task needed anyway, and it took failing tests out of
+    the test command."""
+    orch = ORCH_TEMPLATE.read_text(encoding="utf-8")
+    assert "contract.baseline_changes" in orch and "only LOOSENED" in orch
+    assert "test --baseline" in orch and "never take a test out of the\n   command" in orch
+    agents = (ORCH_TEMPLATE.parent / "AGENTS.template.md").read_text(encoding="utf-8")
+    assert "contract.baseline_changes" in agents
+    assert "A test run is judged by what ran" in agents

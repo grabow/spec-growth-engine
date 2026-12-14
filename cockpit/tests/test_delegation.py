@@ -308,7 +308,7 @@ def test_cli_pending_shows_scope_and_migration(graph_root, capsys):
 def test_cli_test_records_evidence_from_the_start_of_the_run(graph_root, monkeypatch, capsys):
     import testrun
     monkeypatch.setattr(testrun, "build_roots", lambda nodes, root: [graph_root])
-    monkeypatch.setattr(testrun, "test_command", lambda root: ["true"])
+    monkeypatch.setattr(testrun, "test_command", lambda root, project=None: ["true"])
     monkeypatch.setattr(testrun, "covered", lambda nodes, root, broot: ["util"])
     monkeypatch.setattr(testrun, "now", lambda: TESTED)
     assert cli.main(["test", str(graph_root)]) == 0

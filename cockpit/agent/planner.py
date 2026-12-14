@@ -20,6 +20,21 @@ import yaml
 
 from .brief import _call_tool, _client, planner_model
 
+# An adopted node's contract is its baseline: the tests as they were. A test of
+# it changes only when a revision NAMES it (engine/adoption.py) -- and P is the
+# one who can say whether the contract change really makes the old test wrong.
+_BASELINE = (
+    "BASELINE TESTS: this node was adopted -- its tests as they were are its "
+    "contract. If the request names tests of the baseline that change or go, state "
+    "them in `contract.baseline_changes`: one entry per reason, `tests` (the keys "
+    "exactly as the request gives them) and `because` (what the test held, and why "
+    "that no longer applies under the contract you write). State a test only if the "
+    "contract change makes what it held WRONG. A test, or a helper of tests, that "
+    "would only be loosened -- it compares less, skips a case, leaves a field out -- "
+    "while the contract still promises what it checked is not stated: leave it out "
+    "and say so in `change_note`; the code is to meet the test. Entries of earlier "
+    "revisions are used up: give only the entries of THIS change.\n\n")
+
 SPEC_TOOL = {
     "type": "function",
     "function": {
@@ -36,6 +51,24 @@ SPEC_TOOL = {
                         "invariants": {"type": "array", "items": {"type": "string"}},
                         "error_behavior": {"type": "array", "items": {"type": "string"}},
                         "acceptance_criteria": {"type": "array", "items": {"type": "string"}},
+                        "baseline_changes": {
+                            "type": "array",
+                            "description": "Adopted nodes, revise only, and only when the "
+                            "request names baseline tests that change or go: one entry "
+                            "per reason. Never an entry the request does not ask for.",
+                            "items": {
+                                "type": "object",
+                                "required": ["tests", "because"],
+                                "properties": {
+                                    "tests": {"type": "array", "items": {"type": "string"},
+                                              "description": "the tests' keys, exactly as "
+                                              "the request gives them (`file::name`)"},
+                                    "because": {"type": "string",
+                                                "description": "what the test held, and "
+                                                "why that no longer applies"},
+                                },
+                            },
+                        },
                     },
                 },
                 "design": {
@@ -91,6 +124,14 @@ SPEC_TOOL = {
                     "does not belong in the contract). A key you merely leave out "
                     "comes back from the current spec; only a key named here is "
                     "deleted. Say in `change_note` why it goes.",
+                },
+                "removed_provides": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Revise only, and only when the request says the "
+                    "spec's plain `file::name` entries were held back: one of those "
+                    "names the code no longer offers, written exactly as it is listed. "
+                    "Every held-back name you do not name here is kept.",
                 },
                 "change_note": {"type": "string", "description": "Revise and compact only: "
                                 "which promise this revision changes, merges or drops, and "
@@ -379,6 +420,28 @@ def revise_spec(
     kind = fm.get("kind", "component")
     status = fm.get("status", "specd")  # PRESERVED (not reset)
 
+    # A contract with hundreds of plain `file::name` entries (adoption writes one
+    # for every name another node uses) is shown without them: P would copy them
+    # back word for word, at the price of the whole brief. They are put back below.
+    from engine import context as ctx      # local import: agent -> engine
+    held = ctx.bare_names(fm.get("contract")) if ctx.held_back(fm.get("contract")) else []
+    shown, held_note = current_spec, ""
+    if held:
+        view = dict(fm)
+        view["contract"] = dict(fm["contract"])
+        view["contract"]["provides"] = [p for p in fm["contract"]["provides"]
+                                        if p not in set(held)]
+        body_now = frontmatter.loads(current_spec).content
+        shown = ("---\n" + yaml.safe_dump(view, sort_keys=False, allow_unicode=False)
+                 + "---\n" + body_now)
+        held_note = (
+            f"HELD BACK: `contract.provides` also lists {len(held)} plain `file::name` "
+            "entries -- names other code uses, nothing said about them. They are not "
+            "shown and you do not repeat them: they are kept as they are. Write in "
+            "`provides` only the other entries, and your additions. If the change "
+            "removes or renames one of those names, list the old one in "
+            f"`removed_provides`. A sample: {', '.join(held[:5])}.\n\n")
+
     prompt = (
         f"Revise the SPEC.md of node `{node_id}` (kind {kind}, parent {parent_id}).\n"
         "Apply ONLY the requested change. PRESERVE every field you are not explicitly "
@@ -387,7 +450,8 @@ def revise_spec(
         "unless the change requires touching them. A key of `contract` or `design` you "
         "leave out comes back; to DELETE one, name it in `removed_keys` "
         "(`contract.<key>`, `design.<key>`).\n\n"
-        f"CURRENT SPEC.md:\n{current_spec}\n\n"
+        f"CURRENT SPEC.md:\n{shown}\n\n"
+        + held_note +
         f"REQUESTED CHANGE:\n{instruction}\n\n"
         f"ANCESTOR CONTRACTS -- the Spine; the owning container's code layout is here "
         f"(do NOT change them):\n{spine or {}}\n\n"
@@ -406,6 +470,7 @@ def revise_spec(
         "spec: keep the prose describing the node as it is now, and drop from it any "
         "earlier note about a revision.\n\n"
         f"ARCHITECTURE.md (global invariants):\n{architecture or '(none)'}\n\n"
+        + (_BASELINE if fm.get("adopted") else "") +
         "ABOVE YOU: a decision this node needs but may not make -- an ARCHITECTURE.md "
         "invariant, or a change to another node's contract -- goes in `decision_requests` "
         "(target, proposal, reason). It grants nothing and it asks H; the requests already "
@@ -445,6 +510,11 @@ def revise_spec(
         "code": code or _clean_code(fm.get("code"), kind),
         "status": status,  # carried through, unlike draft
     }
+    contract = head_meta["contract"]
+    if held and isinstance(data.get("contract"), dict) and "provides" in data["contract"]:
+        gone = {str(x).strip() for x in data.get("removed_provides") or []}
+        given_now = [p for p in contract.get("provides") or [] if p not in held]
+        contract["provides"] = [p for p in held if p not in gone] + given_now
     requests = _merge_requests(_clean_requests(data.get("decision_requests"), targets),
                                fm.get("decision_requests"))
     if requests:

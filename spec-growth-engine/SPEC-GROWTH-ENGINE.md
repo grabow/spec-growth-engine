@@ -204,9 +204,14 @@ OUT OF SCOPE -- not-yet-specified
              The node carries `adopted:` and no invented contract. Its contract
              is a BASELINE (.sge/adoption.json): its test functions as they
              are, and the names other nodes use of it. The gate adds one rule:
-             a baseline test changed or removed, or a used name broken, without
-             a revision of the `contract` of the node concerned is a HARD error.
+             a baseline test changed or removed that no revision NAMES
+             (`contract.baseline_changes`: the test, and why), or a used name
+             broken without a revision of the `contract` of the node concerned,
+             is a HARD error. A revision made for another reason frees no test.
              Additions are free; on a passing gate the tree becomes the baseline.
+             A test run is read from its report against a measured test base
+             (.sge/testbase.json): what the project had must run, and only
+             what failed before may fail.
 
   Consequence worth knowing: "you forgot to declare this import" and "this
   module is not migrated yet" report as the same HARD orphan. In scope there is

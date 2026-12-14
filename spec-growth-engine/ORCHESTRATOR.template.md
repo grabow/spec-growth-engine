@@ -70,6 +70,11 @@ What you do, every time, and nothing else:
    check.
 2. **Run the same command again**, unchanged, when the agent has answered. It
    finds the answer and goes on -- to its result, or to the next `ASK`.
+3. **Wait for it.** Start the agent in the foreground, or -- several planners
+   at once -- start them together and wait until every one has answered. Never
+   end your turn while a role is still working: in a run nobody watches, the
+   session ends with your turn, and the agent is stopped with it. "I'll wait
+   for its report" as the last thing you say is the end of the run.
 
 You never write a role's answer yourself, and you never do its work because that
 would be quicker. If you cannot start a fresh agent, stop and say so: a run
@@ -90,7 +95,7 @@ where AGENTS.md says        you do
 -------------------------   -----------------------------------------------
 write a new SPEC.md         draft ID --parent PARENT --kind KIND --intent "..."
 edit a SPEC.md              revise ID --change "what to change, and why"
-write the code              code ID [--instruction "..."]
+write the code              code ID [ID ...] [--instruction "..."]
 add a waiver or a           revise ID --change "add a decision request to
   decision request            ARCHITECTURE.md: ... because ..." -- it is a
                               field of the SPEC.md, so P writes it
@@ -105,12 +110,25 @@ draft ID --parent P --kind K --intent TEXT
         must do and must not do, its examples, and which other nodes it uses.
 revise ID --change TEXT
         P changes an existing SPEC.md and keeps what you do not mention.
-code ID [--instruction TEXT]
-        C implements the node from its spec (ASK coder). Run `code` again when
-        C has reported: it prints the report. C's word is not the check --
-        `test` and `gate` are.
+code ID [ID ...] [--instruction TEXT]
+        C implements the node from its spec (ASK coder) -- or, with several
+        ids, the whole slice: one coder, one brief, every node the step
+        changes. Run `code` again when C has reported: it prints the report.
+        C's word is not the check -- `test` and `gate` are.
 test    run the tests and RECORD them -- running pytest yourself records
-        nothing, and "migrated" (the delegation) is checked against the record
+        nothing, and "migrated" (the delegation) is checked against the record.
+        It runs the command the project recorded (.sge/test.json); without one,
+        the manifest's default, and it says so. `test --command "CMD"`
+        records the project's own -- the way its CI or docs run the suite --
+        and runs nothing; give it `{report}` where its JUnit XML report
+        goes (pytest: `--junitxml={report}`), or `--report PATH`. A run that
+        outlasts its timeout (`--timeout`, default 30 min) is stopped, prints
+        TIMEOUT and records nothing.
+        `test --baseline` measures the test base, once, before anything
+        changes: the tests there are, and which fail today. From then on a
+        run is read from its report: green when the tests of the base ran and
+        only those fail. It names the tests that fail, did not run, or are
+        skipped. After the base is measured, it and the command are H's.
 gate    the floor: structure, drift, lifecycle, pending HARD changes
 pending what waits, and why: impact, delegable scope, migration, briefs
 decide  delegation on: the reviewer decides the pending HARD changes it may
@@ -168,12 +186,29 @@ is yours to draw: known goes in now, guessed waits.
    Grow minimally: what this slice needs, plus what you know for certain --
    nothing you would have to guess for a later one.
 4. **Gate.** It must pass before any code is written.
-5. **Implement bottom-up.** `code` the providers before their consumers: C
-   implements a node against the contracts it depends on. Everything on the
+5. **Implement the slice in one go.** Every node the step changes goes into
+   ONE `code` call -- `code A B C` -- and one coder builds them together,
+   providers before their consumers. Coded one node at a time, each coder meets
+   the half-built state the next node is to finish, and the whole suite runs
+   once per node instead of once per step. A single node is `code A`. Everything on the
    path is REAL; a stand-in is allowed only for something this slice does not
    exercise, and then it is a `frontier-stub` waiver request, never a quiet fake.
-6. **Test and gate.** `test`, then `gate`. Fix through `revise` or `code`,
-   never by hand.
+6. **Test and gate.** `test`, then `gate`. `test` runs the whole suite --
+   the one full run of the step; C runs only the tests of what it changed.
+   **Before the first change of a run**, if `test` has no base yet: find how
+   the project runs its suite (CI config, Makefile, contributing docs), record
+   it once with `test --command "... {report} ..."`, and measure the base with
+   `test --baseline` -- on the untouched tree, or the engine refuses. A test
+   that fails there is tolerated from then on; never take a test out of the
+   command, skip it or deselect it to get a green run -- `test` counts it as
+   not run, and the base and the command are H's once measured. If a test
+   fails that your change did not touch and the base does not tolerate, that
+   is a finding: fix the code through C, or end the round as blocked.
+   A suite can outlast a tool call:
+   start `test` in the background and wait until it has printed its result --
+   it stops itself at its timeout, so the wait ends. Fix through `revise` or
+   `code`, never by hand: a failure goes back to C with the failing tests in
+   the instruction.
 7. **HARD changes.** If growing a node broke a promise others use, migrate its
    consumers (`code` them), `test`, and -- with the delegation on -- `decide`. Otherwise it waits
    for H; keep working.
@@ -199,10 +234,21 @@ three things follow from where you start:
   the node of that directory. A change to it is a revision of that node --
   say what it must do from now on, and why -- not a new node beside it. Draft
   a node only for a new directory.
-- **A changed or removed test is a contract change.** If the goal changes
-  behaviour an existing test pins, the revision of the node that owns the test
-  (or the code it tests) says so, in the same step. The gate names the nodes;
-  do not let C loosen a test instead.
+- **A changed or removed test is a contract change, named test by test.** If
+  the goal changes behaviour an existing test pins, the gate blocks after C and
+  prints the tests (`baseline test(s) changed that no revision names: ...`)
+  and the node. For each, decide from C's report and the diff:
+  - the contract change makes what the test held WRONG (a renamed value, a
+    changed signature, behaviour the goal replaces) -> `revise` the node the
+    gate names: "these baseline tests change: <keys as printed> -- because
+    <what they held and why it no longer applies>". P states them in
+    `contract.baseline_changes`; that is a HARD change of its own.
+  - the test, or a helper or constant tests share, was only LOOSENED -- it
+    compares less, skips a case, leaves a field out -- while the contract
+    still promises what it checked -> not a test change: send C back
+    (`code ... --instruction`) to restore the test and make the code meet it.
+  That the node's contract was revised for another reason frees none of its
+  tests, and a statement covers one change.
 - **The project's own way of working holds.** Its instructions to agents, its
   documentation and any specification documents of its own are kept in line
   with the change, as the project asks -- in the intent you give P and C, not

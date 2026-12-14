@@ -10,6 +10,7 @@ subagents play the roles.
                              project's floor and GOAL.md
 /sge:adopt [--exclude GLOB]  code that is already there -> a node per source
                              directory, today's tests as the baseline, the
+                             project's own test command and the test base, the
                              manuals and an empty GOAL.md
 /sge:run [N] [unsupervised] [ROLE=MODEL ...]
                              work GOAL.md off in at most N rounds (default 5):
@@ -35,7 +36,7 @@ subagents play the roles.
 | H, the human architect | the goal; what is above a node; every HARD change | you, in the chat |
 | I, the intent author | what each node is for, how the graph grows; no spec, no code | the harness's agent (`skills/run`) |
 | P, the planner | one intent -> the fields of one SPEC.md | `agents/planner.md`, started fresh per spec |
-| C, the coder | one SPEC.md -> its code and tests | `agents/coder.md`, started fresh per node |
+| C, the coder | the SPEC.md of every node a step changes -> code and tests | `agents/coder.md`, started fresh per step |
 | H′, the reviewer | the goal check; the brief for a HARD change; answers in H's place (unsupervised) | `agents/reviewer.md`, started fresh per question |
 | E, the engine | the gate, the evidence, the change set, the rule of a round | `bin/sge` -> `../cockpit/cli.py` |
 

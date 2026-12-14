@@ -50,6 +50,10 @@ Then, every time, and nothing else:
    independent of you.
 2. When the subagent has replied, run the SAME command again, unchanged. It
    finds the answer and goes on -- to its result, or to the next `ASK`.
+3. Wait for the subagent: start it in the foreground (several planners may be
+   started together, then wait for all of them). Never end your turn while one
+   is still working -- in a headless run the session ends with your turn and
+   the subagent is stopped.
 
 Never write an answer file yourself, and never do a role's work because that
 would be quicker. A subagent that ends without its answer -- it failed, or the
@@ -95,8 +99,16 @@ user's setting.
    work would rest on an unanswered question -- follow the `decide` skill first.
 
 2. **Work one round**, as `ORCHESTRATOR.md` says: slices, `draft` / `revise`
-   through P, `gate`, `code` through C, `test`, `gate`. Say `ROUND n/N` when it
-   starts.
+   through P, `gate`, `code` through C -- one call, one coder for every node
+   the slice changes -- `test`, `gate`. Say `ROUND n/N` when it
+   starts. `test` is the one run of the whole suite. Before the first change,
+   if there is no test base yet: record the project's own command once
+   (`sge test . --command "... {report} ..."`, from its CI config or docs) and
+   measure the base (`sge test . --baseline`). After that both are the user's:
+   never take a test out of the command to get a green run. Start `test` in
+   the background and wait for its result; it stops itself at its timeout.
+   When the gate names baseline tests that changed, follow `ORCHESTRATOR.md`
+   ("In an adopted project"): state them through P, or have C restore them.
 
 3. **Ask how the round ended** -- do not decide it yourself:
 

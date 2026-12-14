@@ -10,8 +10,9 @@ Two places, with one job each:
 ```text
 your agent harness   where the WORK happens: the intent author (the harness's
 (Claude Code + the   agent), and the planner, the coder and the reviewer as
- plugin)             fresh subagents. Seven skills: /sge:goal /sge:run
-                     /sge:decide /sge:extend /sge:check /sge:show /sge:delegate
+ plugin)             fresh subagents. Eight skills: /sge:goal /sge:adopt
+                     /sge:run /sge:decide /sge:extend /sge:check /sge:show
+                     /sge:delegate
 the cockpit          where you LOOK and DECIDE: the node graph, every spec, the
 (app.py)             gate's reports, the Requests that wait for you. It starts
                      no run and calls no model.
@@ -40,7 +41,7 @@ H   you             the goal; what is above a node; every HARD change; waivers
 I   the agent you   says what each node is for, in which order the graph grows.
     talk to         Writes NO spec and NO code.
 P   a subagent      turns one intent into one SPEC.md
-C   a subagent      implements one node from its SPEC.md
+C   a subagent      implements the nodes one step changes, from their SPEC.md
 H'  a subagent      checks the goal after every round; briefs a HARD change for
                     you; in an unsupervised run answers in your place
 E   cli.py          the gate, the tests' record, the change set, the rule
@@ -103,14 +104,20 @@ draft game.rules    it says what the node is for -> ASK planner -> a subagent
                     writes the spec's fields -> the same command again builds
                     SPEC.md and prints the change set
 gate                the specs must pass before any code
-code game.rules     ASK coder -> a subagent implements the node and reports
-test, gate          the tests are recorded as evidence; the gate again
+code game.rules     ASK coder -> a subagent implements the node and reports;
+                    `code A B C` gives one coder all nodes the step changes
+test, gate          the whole suite, once per step: recorded as evidence; the
+                    gate again
 round --n 1         "how did the round end?" -> the tests and the gate once
                     more, then ASK reviewer -> a subagent checks GOAL.md against
                     the specs and the tests
 NEXT ...            something is missing: that is round 2's work -- or
 RUN DONE ...        it is over
 ```
+
+The coder runs only the tests of what it changes; the one run of the whole
+suite is `test`. It prints as it goes and is stopped after 30 minutes (Step 10
+says how to change that), so a suite that hangs does not hang the run.
 
 The agent's own "done" is a claim. The run is done when the floor is green, the
 reviewer finds no gap, and nothing waits for you.
@@ -132,7 +139,10 @@ Three kinds of thing are yours and nobody else's:
 ```text
 a HARD change        a promise others rely on was changed. It blocks nothing --
                      the run went on -- but the node and its consumers cannot be
-                     `verified` until you accept it.
+                     `verified` until you accept it. In an adopted project a
+                     changed test is one too: `baseline_changes` names the test
+                     and says why (Step 10). Read the reason: does the change
+                     make the old test wrong, or does the test just check less?
 a decision request   a node needs a decision ABOVE it: an invariant for
                      ARCHITECTURE.md, or the contract of a node the agent may
                      not grow. The work assumed an answer and says so.
@@ -234,10 +244,73 @@ generated or vendored code, one-off scripts; never tests. Then it writes a
 
 No model is asked and no intent is invented. The contract of an adopted node
 is its BASELINE (`.sge/adoption.json`): the test functions as they are, and the
-names other nodes use of it. From then on the gate holds one rule: a change
-that edits or removes an existing test, or breaks a used name, must revise the
-contract of the node concerned in the same change -- saying what changes and
-why. Adding tests and names needs nothing.
+names other nodes use of it. From then on the gate holds one rule: what the
+baseline holds does not change silently.
+
+```text
+a test is edited     the contract of its node must NAME the test, with the
+or removed           reason, in the same change:
+                       baseline_changes:
+                       - tests: ["tests/test_level.py::test_label"]
+                         because: PASSWORD is called UNLOCKED now
+                     A helper, a fixture and a constant in a test file count
+                     as tests. That the contract was revised for another reason
+                     frees no test, and an entry covers one change.
+a used name breaks   the contract of its node must be revised and say so
+tests, names added   nothing needed
+```
+
+The planner writes the entry on the agent's word; it is a HARD change, so it
+waits for you (Step 3). The gate sees THAT a test changed and that a reason is
+given -- whether the reason is true is yours to judge.
+
+**How the project runs its tests.** The engine knows the tool from the build
+file, not how the project runs its suite. `/sge:adopt` looks for the project's
+own command -- its CI, a Makefile, its docs -- shows it to you, and records it
+(`.sge/test.json`):
+
+```sh
+sge test . --command "uv run pytest -n auto --junitxml={report}" --timeout 1800
+```
+
+It is one command, without a shell. `{report}` is where the run writes its
+JUnit XML report; a runner with a fixed place for it is told by `--report PATH`
+instead. `--timeout` is in seconds.
+
+**The test base.** Before anything changes, the suite runs once:
+
+```sh
+sge test . --baseline
+```
+
+It keeps which tests there are and which fail today (`.sge/testbase.json`).
+From then on a run is judged test by test, not by the exit code:
+
+```text
+PASS    every test that passed in the base ran, and nothing fails but what
+        failed there ("fail as in the base (tolerated)")
+FAIL    a test fails that did not fail in the base -- or one is NOT RUN or
+        SKIPPED although nobody changed it: left out of the command
+```
+
+A test that was edited or removed is not the run's question but the gate's: it
+must be named, as above.
+
+So a test that was red before does not block the work, and a run cannot turn
+green by leaving a test out. A passing run moves the base on: new tests are held
+from then on. Without a report, or without a base, only the exit code counts,
+and `test` says so.
+
+The agent measures the base once, on the untouched code. After that the base
+and the command are yours, because what fails in a new base is tolerated from
+then on. To replace them -- the project changed its test command, or test
+cases that come from a data directory went away -- run it yourself, from the
+engine's `cockpit/` directory (`sge` speaks for the agent and is refused):
+
+```sh
+uv run python cli.py test ROOT --command "..."
+uv run python cli.py test ROOT --baseline
+```
 
 If the project has an `AGENTS.md` of its own, it stays: the method's manual
 lies beside it as `SGE-AGENTS.md`, and the project's file gets a short marked
@@ -251,7 +324,8 @@ with what it should do, then `/sge:run`.
 ```text
 /sge:goal [wish]            a wish -> questions -> GOAL.md + the floor
 /sge:adopt [--exclude G]    existing code -> a node per source directory,
-                            today's tests as the baseline, empty GOAL.md
+                            today's tests as the baseline, the project's test
+                            command and the test base, empty GOAL.md
 /sge:run [N] [unsupervised] the intent author, in at most N rounds (default 5)
 /sge:decide [answer]        what waits for you, one at a time; records the answer
 /sge:extend [wish]          a met goal: proposals, your choice, appended
@@ -326,7 +400,9 @@ Find in Specs...        words in every spec, GOAL.md and ARCHITECTURE.md
 
 ```text
 Build Context           a read-only preview of what C gets for the target
-Run Tests               the tests at the target's build root, recorded as evidence
+Run Tests               the tests at the target's build root, recorded as evidence;
+                        judged as `sge test` does -- against the test base, if
+                        there is one (Step 10)
 Edit Goal (GOAL.md)...  the goal in an editor; only Save writes it
 ```
 

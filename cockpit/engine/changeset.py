@@ -82,6 +82,11 @@ OUTWARD_KINDS = ("system", "container")
 PROTECTED_FIELD = "protected"
 # the contract keys with their own rule; every other key is "some other promise"
 _PROVIDES, _CRITERIA = "provides", "acceptance_criteria"
+# The contract key in which a revision NAMES the baseline tests it changes or
+# removes, each with its reason (engine/adoption.py). A new entry there moves
+# the yardstick the code is measured with: always HARD, whoever depends on the
+# node. An entry that goes is tidying -- a passing gate has used it.
+BASELINE_CHANGES = "baseline_changes"
 _FIELD_GATES = {
     "code": "SOFT", "excluded": "SOFT", "shared": "SOFT",
     "depends_on": "AUTO", "status": "AUTO",
@@ -292,9 +297,11 @@ def _diff(old: dict, new: dict, change: dict) -> dict[str, dict]:
     reasons follow."""
     broken = change.get("breaking_gate", "SOFT")
 
-    def gate_of(key: str, removed: list) -> str:
+    def gate_of(key: str, removed: list, added: list = ()) -> str:
         if key in _DIFF_FIELDS:
             return _FIELD_GATES[key]
+        if key == BASELINE_CHANGES:
+            return "HARD" if added else "NONE"
         if _is_root(old):
             return "HARD"                     # the root's contract reaches every spine
         if key == _PROVIDES:
@@ -312,7 +319,8 @@ def _diff(old: dict, new: dict, change: dict) -> dict[str, dict]:
     for key, was, now in pairs:
         removed, added = [e for e in was if e not in now], [e for e in now if e not in was]
         if removed or added:
-            out[key] = {"gate": gate_of(key, removed), "removed": removed, "added": added}
+            out[key] = {"gate": gate_of(key, removed, added), "removed": removed,
+                        "added": added}
     return out
 
 
@@ -362,7 +370,14 @@ def _contract_diff(old: dict, new: dict, change: dict) -> None:
         reasons.append(("SOFT", "acceptance_criteria changed (test evidence for the old "
                                 "criteria no longer proves the new ones)"))
 
-    for key in sorted((set(before) | set(after)) - {_PROVIDES, _CRITERIA}):
+    old_b, new_b = _entries(before.get(BASELINE_CHANGES)), _entries(after.get(BASELINE_CHANGES))
+    named = [e for e in new_b if e not in old_b]
+    if named:
+        reasons.append(("HARD", f"{len(named)} baseline test change(s) stated "
+                                f"(`{BASELINE_CHANGES}`): a test the node was measured "
+                                "with changes or goes"))
+
+    for key in sorted((set(before) | set(after)) - {_PROVIDES, _CRITERIA, BASELINE_CHANGES}):
         if sorted(_entries(before.get(key))) != sorted(_entries(after.get(key))):
             # tightened or widened cannot be read off the text: fail safe
             breaking.append(f"{key} changed")

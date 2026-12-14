@@ -1,4 +1,5 @@
-"""The coder (role C): implement one node within its context bundle.
+"""The coder (role C): implement one node -- or one slice of nodes -- within its
+context bundle.
 
 C is a subagent of the harness: `task` is the brief it gets -- the bundle E
 assembled (engine/context.py: the node's spec, the contracts it depends on, its
@@ -29,13 +30,26 @@ BUILD_MANIFESTS = {
 
 _TASK = (
     "\n\n# TASK\n"
-    "You are C, the coder. Implement the target node ONLY within the context above "
-    "(its `code` globs). Build the active path for real (no fakes on it). Work in the "
-    "build root named above and use the project's tool (mvn / uv / cargo / go / gradle / "
-    "npm / flutter) to build and test: the node's tests must be green when you stop. "
-    "Update the node's SPEC.md in the SAME step (contract / depends_on / status). Do "
-    "not touch files outside the target node's scope. If the spec cannot be met as "
-    "written, do not bend the code to hide it: say so in your report.\n"
+    "You are C, the coder. Implement the target node(s) ONLY within the context above "
+    "(their `code` globs). When the brief names a slice, the nodes change together: "
+    "implement them together, the one that provides a thing before the one that uses "
+    "it, each in its own files. Build the active path for real (no fakes on it). Work "
+    "in the build root named above and use the project's tool (mvn / uv / cargo / go / "
+    "gradle / npm / flutter) to build and test: the targets' tests must be green when "
+    "you stop. Update each target's SPEC.md in the SAME step (contract / depends_on / "
+    "status), and keep its frontmatter valid YAML -- quote a list item that holds "
+    "': ', and check that it parses: a SPEC.md that does not parse drops its node from "
+    "the graph. Do not touch files outside the targets' scope. If the spec cannot be "
+    "met as written, do not bend the code to hide it: say so in your report.\n"
+    "TESTS: run the tests that exercise the targets -- the brief says which -- with "
+    "the project's test command on those files, while you work and once more before you "
+    "report. Do NOT run the project's whole suite: the run records it once, with "
+    "`test`, after you report, and sends you back with what failed there. Never loosen "
+    "a test, or a helper, fixture or constant tests use, to make it pass: the gate "
+    "holds every existing test and names each one that changed. If a test pins what "
+    "the spec changes, change it and list it in the report -- the test, what it held, "
+    "why the spec makes that wrong. If the code cannot meet a test the spec still "
+    "stands behind, say so; do not make the test compare less.\n"
     "MEMORY: if you discover durable operational knowledge while building or testing "
     "(tool paths, setup steps, error workarounds), append a brief note to `AGENT-NOTES.md` "
     "in the build root so future runs are faster. AGENT-NOTES.md is a SPEED-UP ONLY -- not "
@@ -44,7 +58,8 @@ _TASK = (
 )
 
 REPORT = ("a short report: the files you created or changed, the test command you ran "
-          "and its last line, and anything in the spec you could not meet as written")
+          "on the targets' tests and its last line, and anything in the spec you could "
+          "not meet as written")
 
 
 def find_build_root(start_dir: str | Path, project_root: str | Path | None) -> Path:
@@ -78,10 +93,41 @@ def build_root_for_node(node: dict, project_root: str) -> Path:
     return find_build_root(start, project_root)
 
 
-def task(bundle: str, node_id: str, node: dict | None = None,
-         project_root: str | None = None, instruction: str | None = None) -> str:
+_MAX_TESTS = 40   # past that, the list is most of a suite: no use while working
+
+
+def tests_section(tests: list[str], command: str | None) -> str:
+    """The brief's word on the tests that exercise the targets, and the command
+    to run them with -- what C runs instead of the whole suite."""
+    run = f"The project's test command: `{command}` -- give it the test files.\n" if command else ""
+    head = "\n\n# TESTS OF THE TARGETS\n" + run
+    if not tests:
+        return (head + "No test file exercises the targets yet: the tests you write "
+                "for them are the ones to run.")
+    if len(tests) > _MAX_TESTS:
+        return (head + f"{len(tests)} test files exercise the targets -- "
+                "too many to run while you work. Run the test files of the "
+                "modules you change: those named after them, and those that import them "
+                "(search the tests for the module's name).")
+    return (head + f"{len(tests)} test file(s) exercise the targets (they are theirs, "
+            "or import their code):\n" + "\n".join(f"- {t}" for t in tests))
+
+
+def task(bundle: str, node_ids: str | list[str], nodes: dict | None = None,
+         project_root: str | None = None, instruction: str | None = None,
+         tests: str = "") -> str:
     """C's brief: the bundle, where to work, the intent author's instruction if
-    there is one, and the rules of the job."""
-    cwd = str(build_root_for_node(node, project_root)) if (node and project_root) else None
+    there is one, and the rules of the job. `nodes` is the graph ({id: node})."""
+    ids = [node_ids] if isinstance(node_ids, str) else list(node_ids)
+    roots: list[str] = []
+    if nodes and project_root:
+        for nid in ids:
+            if nid in nodes:
+                r = str(build_root_for_node(nodes[nid], project_root))
+                if r not in roots:
+                    roots.append(r)
+    where = ", ".join(roots) if roots else None
     said = f"\n\n# INSTRUCTION FROM THE INTENT AUTHOR\n{instruction}" if instruction else ""
-    return f"{bundle}{said}\n\n(Target node: {node_id}; build root: {cwd}){_TASK}"
+    label = "Target node" if len(ids) == 1 else "Target nodes (one slice)"
+    return (f"{bundle}{tests}{said}\n\n({label}: {', '.join(ids)}; "
+            f"build root: {where}){_TASK}")

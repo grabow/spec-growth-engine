@@ -73,8 +73,11 @@ engine/            deterministic, authors no intent
   capability.py    capability registry: find, duplicates, claims (horizontal reuse axis)
   attribution.py   which test files exercise which node (per-node, not per build root)
   adoption.py      an existing codebase under the graph: a node per source directory,
-                   import cycles merged, and a baseline (tests, used names) that
-                   changes only with a contract revision -- `cli.py adopt`
+                   import cycles merged, and a baseline (tests, used names): a test
+                   changes only when a revision names it -- `cli.py adopt`
+  testreport.py    a test run, test by test: what its JUnit XML report says
+  testbase.py      the test base a run is judged against: the tests the project
+                   had, and which failed before anything changed
   lifecycle.py     status lifecycle: make `verified` EARNED; evidence store; autonomy log
   autonomy.py      the delegation as code: its scope, its rule, and the switch
                    itself, on | off (the reviewer is injected -- the engine calls
@@ -221,7 +224,7 @@ CLI         uv run python cli.py {validate|drift|gate|pending|test|duplicates|in
             uv run python cli.py revise ROOT ID --change TEXT                          (P)
             uv run python cli.py compact ROOT ID [--force]                             (P)
             uv run python cli.py extend ROOT [--must LINE... --always LINE...]         (P)
-            uv run python cli.py code ROOT ID [--instruction TEXT]                     (C)
+            uv run python cli.py code ROOT ID [ID ...] [--instruction TEXT]            (C)
             uv run python cli.py code ROOT ID --affected   (no ASK: the order to code in)
             uv run python cli.py prepare | decide [ROOT]                               (H')
             uv run python cli.py check ROOT [--task FILE]                              (H')
@@ -282,6 +285,32 @@ Both are deterministic and block regardless of the autonomy switches.
 10. A deviation from any rule is an WAIVER: typed, owned, time-boxed. Past its
    expiry it BLOCKS, so a deviation must be renewed deliberately or resolved.
    An open waiver keeps a node off `verified` and out of the done count.
+11. A growth step is coded by ONE coder: `code ROOT A B C` gives one brief for
+   every node the step changes. A brief names large code (> 1500 lines or > 20
+   files) instead of copying it, and counts a long run of bare `file::name`
+   provides (> 40) instead of listing it; a planner's revise holds those names
+   back and puts them back (`removed_provides` drops one).
+12. The whole suite runs ONCE per step, through `test`; C runs only the tests
+   of its targets (the brief names them via attribution.py, or -- past 40
+   files -- says to pick those of the modules it changes). `test` runs the
+   command the project recorded (`test --command`, .sge/test.json), else the
+   manifest's default and says so; it streams its output and stops a run past
+   its timeout (default 30 min) without recording it. A manifest names the
+   tool, not how a project runs its suite: a serial run with coverage outlasted
+   a two-hour session where the project's own command took 14 minutes.
+13. A test run is read from its REPORT, not from its command: where the
+   command writes JUnit XML (`{report}` in it, or `--report`), `test` holds the
+   run against the test base (testbase.py, measured by `test --baseline` on
+   the untouched tree). Green: the tests of the base ran, and only those fail
+   that failed in the base. So a command cannot go green by what it leaves out,
+   and a test that was red before the work need not be deselected -- a run did
+   exactly that to get evidence for `decide`. The agent measures the base once,
+   on the adopted tree; after that the base and the command are H's to replace.
+14. A baseline test changes only when a revision NAMES it. Any contract
+   revision used to free every test of the node: a coder left two fields out
+   of a parity helper under a revision the task needed anyway, and 14 hidden
+   tests failed. A test file's module level has a fingerprint too (a list of
+   left-out fields is a constant).
 ```
 
 ## Known limits (deliberate, and worth knowing)
@@ -327,11 +356,14 @@ Both are deterministic and block regardless of the autonomy switches.
   writes no contract by reading the code -- the gate would then compare the code
   to a restatement of itself. The contract of an adopted node is its BASELINE:
   the test functions as they are and the names other nodes use. What the
-  baseline holds changes only together with a contract revision of the node
-  concerned; that is the one rule adoption adds to the gate. It is mechanical
-  and asks no model. Its limits: the used-name baseline is Python only (other
-  languages hold tests, as whole files); a revision is any change to the node's
-  `contract` -- whether it says the right thing is H's or H''s to judge; and
+  baseline holds changes only together with the contract of the node
+  concerned; that is the one rule adoption adds to the gate. A changed test must
+  be NAMED there (`contract.baseline_changes`: the test and why) -- a revision
+  for another reason frees none, since a task that revises the contract anyway
+  would free every test of the node -- and the statement is a HARD change that
+  covers one change. It is mechanical and asks no model. Its limits: the
+  used-name baseline is Python only (other languages hold tests, as whole
+  files); whether a statement says the right thing is H's or H''s to judge; and
   directories that import each other become ONE node, so a tangled codebase
   adopts coarsely. Growing a new part inside an existing repository still needs
   none of this -- point the spec root at the subtree (CONCEPT §7b).
